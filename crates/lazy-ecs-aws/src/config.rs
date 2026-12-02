@@ -1,7 +1,9 @@
-use aws_config::profile::ProfileFileCredentialsProvider;
+use aws_config::profile::{self, ProfileFileCredentialsProvider};
+use aws_config::provider_config::ProviderConfig;
 use aws_config::retry::RetryConfig;
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_credential_types::provider::ProvideCredentials as _;
+use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_credential_types::provider::error::CredentialsError;
 use lazy_ecs_core::AuthOptions;
 
@@ -109,19 +111,40 @@ async fn load_config(resolution: &Resolution) -> SdkConfig {
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .retry_config(RetryConfig::standard().with_max_attempts(MAX_ATTEMPTS));
     match &resolution.profile {
-        ProfileSelection::Explicit(name) => {
-            let provider = ProfileFileCredentialsProvider::builder()
-                .profile_name(name)
-                .build();
-            loader = loader.profile_name(name).credentials_provider(provider);
+        ProfileSelection::Explicit(name) | ProfileSelection::FromEnv(name) => {
+            loader = loader.profile_name(name);
         }
-        ProfileSelection::FromEnv(name) => loader = loader.profile_name(name),
         ProfileSelection::Default => {}
     }
     if let Some(region) = &resolution.region {
         loader = loader.region(Region::new(region.clone()));
     }
     loader.load().await
+}
+
+fn profile_provider_builder(
+    base: &ProviderConfig,
+    name: &str,
+    region: &str,
+) -> profile::credentials::Builder {
+    let provider_config = base
+        .clone()
+        .with_region(Some(Region::new(region.to_owned())));
+    ProfileFileCredentialsProvider::builder()
+        .configure(&provider_config)
+        .profile_name(name)
+}
+
+fn with_explicit_profile(config: SdkConfig, profile: &ProfileSelection, region: &str) -> SdkConfig {
+    let ProfileSelection::Explicit(name) = profile else {
+        return config;
+    };
+    let provider =
+        profile_provider_builder(&ProviderConfig::without_region(), name, region).build();
+    config
+        .into_builder()
+        .credentials_provider(SharedCredentialsProvider::new(provider))
+        .build()
 }
 
 async fn check_credentials(config: &SdkConfig) -> Result<(), AwsError> {
@@ -161,6 +184,7 @@ impl Aws {
             .region()
             .map(ToString::to_string)
             .ok_or_else(|| AwsError::new("Connect", AwsErrorKind::Credentials, NO_REGION))?;
+        let config = with_explicit_profile(config, &resolution.profile, &region);
         check_credentials(&config).await?;
         Ok(Self {
             ecs: aws_sdk_ecs::Client::new(&config),
@@ -185,6 +209,13 @@ impl Aws {
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    #[expect(
+        deprecated,
+        reason = "no non-deprecated way to feed a profile file to the provider"
+    )]
+    use aws_config::profile::profile_file::{ProfileFileKind, ProfileFiles};
+    use aws_smithy_http_client::test_util::capture_request;
 
     use super::*;
 
@@ -334,5 +365,28 @@ mod tests {
             assert_eq!(mapped.kind, AwsErrorKind::Credentials, "{err:?}");
             assert_eq!(mapped.message, message, "{err:?}");
         }
+    }
+
+    #[tokio::test]
+    #[expect(
+        deprecated,
+        reason = "ProfileFiles is the only public way to feed a profile file to the provider"
+    )]
+    async fn explicit_assume_role_profile_calls_sts_in_the_resolved_region() {
+        let profiles = "[profile base]\naws_access_key_id = AKIAEXAMPLE\naws_secret_access_key = secret\n\
+            [profile role]\nrole_arn = arn:aws:iam::123456789012:role/r\nsource_profile = base\nregion = eu-west-1\n";
+        let files = ProfileFiles::builder()
+            .with_contents(ProfileFileKind::Config, profiles)
+            .build();
+        let (client, request) = capture_request(None);
+        let base = ProviderConfig::empty().with_http_client(client);
+        let provider = profile_provider_builder(&base, "role", "eu-west-1")
+            .profile_files(files)
+            .build();
+        drop(provider.provide_credentials().await);
+        assert_eq!(
+            request.expect_request().uri().to_string(),
+            "https://sts.eu-west-1.amazonaws.com/"
+        );
     }
 }

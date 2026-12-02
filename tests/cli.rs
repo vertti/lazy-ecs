@@ -19,9 +19,12 @@ mod tests {
         }
 
         fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
-            Command::new(env!("CARGO_BIN_EXE_lazy-ecs"))
-                .args(args)
-                .env_clear()
+            let mut command = Command::new(env!("CARGO_BIN_EXE_lazy-ecs"));
+            command.args(args).env_clear();
+            if let Some(profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+                command.env("LLVM_PROFILE_FILE", profile_file);
+            }
+            command
                 .env("HOME", &self.dir)
                 .env("AWS_CONFIG_FILE", self.dir.join("config"))
                 .env("AWS_SHARED_CREDENTIALS_FILE", self.dir.join("credentials"))
