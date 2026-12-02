@@ -1,0 +1,31 @@
+[package]
+name = "lazy-ecs-aws"
+version.workspace = true
+categories.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+publish = false
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "AWS access layer for lazy-ecs"
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-config.workspace = true
+aws-credential-types.workspace = true
+aws-sdk-cloudwatch.workspace = true
+aws-sdk-cloudwatchlogs.workspace = true
+aws-sdk-ecs.workspace = true
+futures-util.workspace = true
+lazy-ecs-core.workspace = true
+
+[dev-dependencies]
+aws-sdk-cloudwatch = { workspace = true, features = ["test-util"] }
+aws-sdk-cloudwatchlogs = { workspace = true, features = ["test-util"] }
+aws-sdk-ecs = { workspace = true, features = ["test-util"] }
+aws-smithy-mocks.workspace = true
+tokio.workspace = true

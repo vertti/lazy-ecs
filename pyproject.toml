@@ -124,6 +124,9 @@ ignore = [
   "PGH003", # Type ignore without code - will fix if needed
   "EXE001", # Shebang on non-executable - handled by uv run
 ]
+"scripts/conformance/**" = [
+  "INP001", # scripts/ is not a package; record_*.py import _common from their own directory
+]
 
 [tool.pyrefly]
 project-includes = ["**/*"]
