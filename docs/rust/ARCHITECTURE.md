@@ -11,7 +11,7 @@ A single self-contained binary that does what Python lazy-ecs 0.9.0 does: browse
 | ID  | Requirement                                                                                                                                                                                                                       | How we check it                                                 |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | R1  | Release binary is 6 MB or less on macOS arm64. Per-target budgets for Linux are set in wave 0. No bundled runtime, no aws-cli, no child processes except the OS URL opener and whatever `credential_process` the user configured. | `mise run size` in CI fails over budget                         |
-| R2  | `--version` and `--help` return in under 20 ms. The first frame is drawn before the first AWS response arrives.                                                                                                                   | Binary test, manual timing                                      |
+| R2  | `--version` and `--help` return in under 20 ms. The first frame is drawn before the first ECS response arrives. Credentials are loaded before that (see Startup check).                                                           | Binary test, manual timing                                      |
 | R3  | No AWS call and no blocking I/O on the render path. Independent AWS calls run concurrently. The process is idle (no timer wakeups) when nothing is loading or tailing.                                                            | Layering check, review                                          |
 | R4  | Credentials and region resolve as described below, including every aws-vault mode.                                                                                                                                                | Pure-function tests on the resolver, manual run under aws-vault |
 | R5  | `unsafe` is forbidden. We never read, log or print credential material. Secret values are never fetched, only their names and sources (same as Python).                                                                           | `unsafe_code = "forbid"`, review checklist                      |
@@ -41,12 +41,12 @@ The resolver is a pure function from `(cli args, environment snapshot)` to a dec
 
 ### Profile
 
-| Order | Source                | Effect                                                                                                                                                                                                                                                            |
-| ----- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | `--profile NAME`      | Credentials come from that profile only. Environment keys are ignored. botocore does the same ("an explicitly provided profile will negate an EnvProvider"), and the Rust SDK default chain does not, so we build a profile-file provider ourselves in this case. |
-| 2     | `AWS_DEFAULT_PROFILE` | Profile name for the default chain.                                                                                                                                                                                                                               |
-| 3     | `AWS_PROFILE`         | Profile name for the default chain.                                                                                                                                                                                                                               |
-| 4     | none                  | Profile `default`.                                                                                                                                                                                                                                                |
+| Order | Source                | Effect                                                                                                                                                                                                                                                                                                                                                                                |
+| ----- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `--profile NAME`      | Credentials come from that profile only. Environment keys are ignored. botocore does the same ("an explicitly provided profile will negate an EnvProvider"), and the Rust SDK default chain does not, so we build a profile-file provider ourselves in this case and give it the resolved region. Built without one, its STS client has no region and every `role_arn` profile fails. |
+| 2     | `AWS_DEFAULT_PROFILE` | Profile name for the default chain.                                                                                                                                                                                                                                                                                                                                                   |
+| 3     | `AWS_PROFILE`         | Profile name for the default chain.                                                                                                                                                                                                                                                                                                                                                   |
+| 4     | none                  | Profile `default`.                                                                                                                                                                                                                                                                                                                                                                    |
 
 Rows 2 and 3 keep botocore's order (`AWS_DEFAULT_PROFILE` wins), which is what Python lazy-ecs users have today. The Rust SDK reads only `AWS_PROFILE`, so row 2 is our code. With rows 2 to 4 the SDK default chain applies: environment keys, shared config and credentials files, web identity, container credentials, IMDS.
 
@@ -64,9 +64,13 @@ Profile types that must work: static keys, `role_arn` with `source_profile`, `cr
 | `aws-vault exec --server P -- lazy-ecs` or `--ecs-server`                                               | `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`                                          | Container credentials, refreshed by the SDK |
 | `credential_process = aws-vault export --format=json P` in `~/.aws/config`, then `lazy-ecs --profile P` | Nothing in the environment                                                                                         | Profile, which runs the process             |
 
-Environment credentials from the first mode expire. An expired-token error shows a message that says so and suggests `--server`, instead of the raw SDK error. The header shows the profile name (or the `AWS_VAULT` value), the region, and the account id parsed from the cluster ARN.
+Environment credentials from the first mode expire. An expired-token error shows a message that says so and suggests `--server`, instead of the raw SDK error. The header shows the `--profile` name, else the `AWS_VAULT` value, else the profile name from the environment, else `default`. Next to it are the region and the account id parsed from the cluster ARN.
 
 Other variables the SDK honours and we leave alone: `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_ENDPOINT_URL` (used by our moto tests).
+
+### Startup check
+
+`Aws::connect` resolves the region and loads credentials once, before the terminal switches to the alternate screen. A profile that calls SSO or STS, or runs a `credential_process`, adds that time to startup. If the region or the credentials cannot be resolved, the app prints one fixed line to stderr and exits with code 2. Any other startup failure exits with code 1. The SDK's own error text is not printed, so nothing a credential source says can reach the terminal through us.
 
 ## Workspace
 
@@ -230,7 +234,14 @@ pub struct ContainerDefinition {
     pub log_options: BTreeMap<String, String>,
 }
 
-pub struct PortMapping { pub container_port: Option<i32>, pub host_port: Option<i32>, pub protocol: Option<String> }
+pub struct PortMapping {
+    pub container_port: Option<i32>,
+    pub host_port: Option<i32>,
+    pub protocol: Option<String>,
+    pub name: Option<String>,
+    pub app_protocol: Option<String>,
+    pub container_port_range: Option<String>,
+}
 pub struct MountPoint { pub source_volume: String, pub container_path: String, pub read_only: bool }
 pub struct Volume { pub name: String, pub host_path: Option<String> }
 
