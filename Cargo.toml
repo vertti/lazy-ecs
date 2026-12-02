@@ -1,0 +1,97 @@
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0-dev"
+categories = ["command-line-utilities"]
+edition = "2024"
+keywords = ["aws", "ecs", "tui", "cli"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/vertti/lazy-ecs"
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+future_incompatible = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+unused = { level = "deny", priority = -1 }
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+unused_lifetimes = "deny"
+single_use_lifetimes = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+missing_debug_implementations = "deny"
+redundant_lifetimes = "deny"
+unnameable_types = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+use_debug = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+iter_over_hash_type = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+mod_module_files = "deny"
+clone_on_ref_ptr = "deny"
+map_err_ignore = "deny"
+if_then_some_else_none = "deny"
+get_unwrap = "deny"
+exit = "deny"
+mem_forget = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+same_name_method = "deny"
+tests_outside_test_module = "deny"
+unused_trait_names = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+infinite_loop = "deny"
+let_underscore_must_use = "deny"
+string_add = "deny"
+try_err = "deny"
+verbose_file_reads = "deny"
+
+[package]
+name = "lazy-ecs"
+version.workspace = true
+categories.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "A fast terminal UI for browsing and managing Amazon ECS"
+
+[lints]
+workspace = true
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

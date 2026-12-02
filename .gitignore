@@ -211,3 +211,7 @@ __marimo__/
 
 .claude/*
 !.claude/skills/
+
+# Rust
+*.snap.new
+*.pending-snap
