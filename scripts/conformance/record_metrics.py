@@ -11,8 +11,11 @@ from lazy_ecs.features.service import metrics
 
 START = datetime(2024, 3, 10, 12, 0, tzinfo=UTC)
 
-# Statistic values are multiples of 0.25 so every sum is exact. Python 3.12+ sums
-# floats with compensation and Rust adds them in order; inexact values would differ.
+
+def _avg(value: float) -> dict[str, float]:
+    return {"Average": value, "Maximum": value, "Minimum": value}
+
+
 FULL = {"Average": 40.0, "Maximum": 60.0, "Minimum": 20.0}
 SERIES: dict[str, list[dict[str, float]]] = {
     "empty": [],
@@ -45,6 +48,12 @@ SERIES: dict[str, list[dict[str, float]]] = {
         {"Average": -4.5, "Maximum": -3.0, "Minimum": -8.0},
     ],
     "above_hundred": [{"Average": 100.0, "Maximum": 250.75, "Minimum": 100.0}],
+    "ten_tenths": [_avg(0.1)] * 10,
+    "inexact_order_a": [_avg(v) for v in (45.3, 12.7, 88.9, 33.3, 71.1)],
+    "inexact_order_b": [_avg(v) for v in (88.9, 45.3, 71.1, 12.7, 33.3)],
+    "inexact_order_c": [_avg(v) for v in (12.7, 33.3, 45.3, 71.1, 88.9)],
+    "long_series": [_avg(round(20 + (i * 7.3) % 61, 1)) for i in range(120)],
+    "mixed_magnitudes": [_avg(v) for v in (1e16, 1.0, -1e16, 0.3, 1e-9, 2.7, 1e15, -1e15)],
     "four_quarters": [{"Average": v, "Maximum": v, "Minimum": v} for v in (0.25, 0.5, 0.75, 1.0)],
 }
 TIE_SERIES = [

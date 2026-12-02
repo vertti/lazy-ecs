@@ -35,7 +35,7 @@ pub fn metric_statistics(points: &[MetricPoint]) -> Option<MetricStatistics> {
         0.0
     } else {
         let count = u32::try_from(averages.len()).map_or(f64::NAN, f64::from);
-        averages.iter().sum::<f64>() / count
+        compensated_sum(&averages) / count
     };
     let maximum = points
         .iter()
@@ -54,6 +54,24 @@ pub fn metric_statistics(points: &[MetricPoint]) -> Option<MetricStatistics> {
         maximum,
         minimum,
     })
+}
+
+// Matches CPython's float `sum` (Neumaier summation, Python/bltinmodule.c).
+fn compensated_sum(values: &[f64]) -> f64 {
+    let (total, compensation) = values.iter().fold((0.0_f64, 0.0_f64), |(total, c), &x| {
+        let t = total + x;
+        let lost = if total.abs() >= x.abs() {
+            (total - t) + x
+        } else {
+            (x - t) + total
+        };
+        (t, c + lost)
+    });
+    if compensation != 0.0 && compensation.is_finite() {
+        total + compensation
+    } else {
+        total
+    }
 }
 
 #[must_use]
