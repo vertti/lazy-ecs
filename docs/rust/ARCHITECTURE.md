@@ -80,6 +80,7 @@ crates/
     src/{config,ecs,ecs_convert,logs,metrics,actions,error}.rs
 src/                          the lazy-ecs binary
   main.rs  cli.rs  runtime.rs
+  app.rs  screens.rs  ui.rs   module roots (`mod.rs` files are denied by `mod_module_files`)
   app/                        Model, Msg, Effect, Request, Response, Screen trait
   screens/                    one file per screen: state, key handling, draw, tests
   ui/                         shared widgets: menu, text view, table view, confirm, input, chrome
@@ -112,7 +113,7 @@ pub enum Msg {
 
 pub enum Effect {
     Aws { origin: ScreenId, request: Request },
-    StartTail { origin: ScreenId, target: LogTarget, filter: Option<String> },
+    StartTail { origin: ScreenId, generation: u64, target: LogTarget, filter: Option<String> },
     StopTail { origin: ScreenId },
     OpenUrl(String),
     Quit,
@@ -145,7 +146,7 @@ pub enum Nav { Stay, Push(Box<dyn Screen>), Pop, Quit }
 
 The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(EventsScreen::new(cluster, service))` and nothing else needs to know the new type exists. That property is what lets eight agents write eight screens in parallel without merge conflicts.
 
-`Request` and `Response` have one variant per `Aws` method, with the same name in both. `Response` has two more for live tail, `LogTail(Vec<LogEvent>)` and `LogTailEnded(Option<String>)`, so a screen receives everything through `on_response`. A screen makes its own id with `ScreenId::next()` and its parent passes one to the child's constructor.
+`Request` and `Response` have one variant per `Aws` method, with the same name in both. `Response` has two more for live tail, `LogTail { generation, events }` and `LogTailEnded { generation, error }`, so a screen receives everything through `on_response`. The screen picks the generation number when it starts a tail and the runtime copies it into every message of that tail. A screen that restarts its tail with a new filter ignores messages that carry an old number, because aborting a task does not remove what it already queued. A screen makes its own id with `ScreenId::next()` and its parent passes one to the child's constructor.
 
 `runtime.rs` owns the terminal and the tokio runtime (current-thread). It selects over the crossterm event stream, an mpsc channel of `Msg` from spawned effect tasks, and a tick interval that only runs while a screen reports it is loading or tailing. It draws once after each handled message. Live tail runs as a spawned task that the runtime aborts on `StopTail` or when its screen is popped.
 
@@ -329,7 +330,7 @@ The Python project selects every ruff rule and lists its exceptions with a reaso
 - clippy restriction lints, picked one by one (the group as a whole contradicts itself): `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `dbg_macro`, `print_stdout`, `print_stderr`, `use_debug`, `indexing_slicing`, `string_slice`, `arithmetic_side_effects`, `as_conversions`, `iter_over_hash_type`, `allow_attributes`, `allow_attributes_without_reason`, `mod_module_files`, `clone_on_ref_ptr`, `map_err_ignore`, `if_then_some_else_none`, `get_unwrap`, `exit`, `mem_forget`, `rest_pat_in_fully_bound_structs`, `same_name_method`, `tests_outside_test_module`, `unused_trait_names`, `unwrap_in_result`, `panic_in_result_fn`, `infinite_loop`, `let_underscore_must_use`, `string_add`, `try_err`, `verbose_file_reads`.
 - `clippy.toml`: `too-many-lines-threshold = 60`, `cognitive-complexity-threshold = 15`, `too-many-arguments-threshold = 5`, `max-fn-params-bools = 1`, `max-struct-bools = 2`, and the `allow-*-in-tests` switches for unwrap, expect, panic and indexing.
 - Suppression is `#[expect(lint, reason = "...")]` on the smallest item. `#[allow]` is itself denied.
-- Every lint that is switched off in `Cargo.toml` has a comment that says why, as `pyproject.toml` does today.
+- Every lint that is switched off in `Cargo.toml` has a comment that says why, as `pyproject.toml` does today. Two are off: `clippy::multiple_crate_versions`, because the AWS SDK tree pins duplicates we cannot remove (cargo-deny still reports them), and `clippy::redundant_pub_crate`, because it contradicts `unreachable_pub` in a binary crate.
 
 Three of these catch bugs this app is prone to. `arithmetic_side_effects` catches `area.width - 2` on a terminal one column wide, the classic ratatui crash. `string_slice` catches the Rust version of Python's `task_id[:8]`, which panics on a multi-byte boundary. `print_stdout` and `print_stderr` catch stray output that would corrupt the screen.
 
