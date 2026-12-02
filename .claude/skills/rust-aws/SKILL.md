@@ -14,6 +14,10 @@ description: How the lazy-ecs-aws crate talks to AWS. Read it before touching cr
 - Read environment variables in one place, the auth resolver, and pass the result down.
 - The method signatures in ARCHITECTURE.md are a contract. If one is wrong, stop and report it.
 
+## Credential providers
+
+A provider built on its own, such as `ProfileFileCredentialsProvider::builder()`, gets `ProviderConfig::default()`, which has no region. Its STS calls then fail with `Missing Region` before anything is sent. Pass a `ProviderConfig` that carries the resolved region. Test it with an in-memory profile file and a capturing HTTP client, never with the network.
+
 ## Check the SDK before you use it
 
 Builder and field names differ between services and change between versions. Before you call an operation for the first time, read its docs for the version in `Cargo.lock`, either on docs.rs or in the crate source under `~/.cargo/registry/src`. Do not guess a name and iterate on compiler errors.
@@ -38,13 +42,15 @@ pub async fn clusters(&self) -> Result<Vec<Cluster>, AwsError> {
 - List operations use the SDK paginator. No hand-written token loops, except where Python caps the page count (`log_groups` stops after 20 pages).
 - `describe_services` takes at most 10 names and `describe_tasks` at most 100 ARNs. Split the input, run the batches concurrently with `try_join_all`, and return results in input order.
 - Independent calls run concurrently. CPU and memory metrics are two calls; join them.
+- `Aws` cannot be built in a test. Put the logic in a private free function that takes the SDK `Client`, and let the `Aws` method delegate to it.
+- The paginator's `send()` returns a `PaginationStream`. It is not a `futures` `Stream`. Use its own `try_collect`, `collect` and `next`.
 
 ## Conversions
 
 Each SDK type has one pure function that turns it into the core type. Keep those functions out of the async methods so they can be tested with values built from the SDK's own builders.
 
 - A missing field becomes `None` or an empty collection. Do not invent defaults; the screens choose what to show.
-- Timestamps go through the one helper that turns `aws_smithy_types::DateTime` into `jiff::Timestamp`.
+- Timestamps go through one helper, `ecs_convert::timestamp`, which turns `aws_smithy_types::DateTime` into `jiff::Timestamp`. Unit A2 adds it. Until it merges, `metrics.rs` carries its own copy.
 - Keep the order AWS returned, except where the contract says sorted.
 
 ## Errors
@@ -53,7 +59,7 @@ Use `error::from_sdk(operation, err)` everywhere. It keeps the service's error c
 
 ## Tests
 
-Use `aws-smithy-mocks`. Check the crate docs for the exact macro syntax in the pinned version.
+Use `aws-smithy-mocks`. Check the crate docs for the exact macro syntax in the pinned version. `mock_client!` needs the service crate's `test-util` feature, which is on for all three service crates as a dev-dependency.
 
 Every operation has tests for:
 
@@ -69,6 +75,8 @@ The auth resolver is a pure function of `(args, environment snapshot)`. Test eve
 ## Live tail
 
 `start_live_tail` returns an event stream. Ignore the session-start event, turn each session-update event into a batch of `LogEvent`, and end the stream when the SDK stream ends or errors. The method returns a stream and holds no task; the runtime owns the task and aborts it. Dropping the stream must be enough to close the session.
+
+The SDK's `EventReceiver` has no public constructor, so a mock cannot drive the receive loop. Keep the loop thin and test the conversion of one stream event as a pure function. A mock can still check the `StartLiveTail` request and a start error.
 
 The log group identifier is an ARN. Build it from the region and the account id parsed out of the task ARN (PORTING.md D07). Do not call STS.
 
