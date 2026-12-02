@@ -83,3 +83,5 @@
 {"args": [[["none", null], ["old", -100], ["zero", 0], ["new", 100]]], "fn": "sort_events", "ok": ["new", "zero", "old", "none"]}
 {"args": [[["x", null], ["y", null], ["z", null]]], "fn": "sort_events", "ok": ["x", "y", "z"]}
 {"args": [[["t1", 7], ["n1", null], ["t2", 7], ["n2", null], ["hi", 9]]], "fn": "sort_events", "ok": ["hi", "t1", "t2", "n1", "n2"]}
+{"args": [[["missing", null], ["dated", 5]]], "err": "TypeError", "fn": "sort_events_aware"}
+{"args": [[["dated", 5], ["dated-2", 6]]], "fn": "sort_events_aware", "ok": ["dated-2", "dated"]}

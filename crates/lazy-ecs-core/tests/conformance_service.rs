@@ -82,6 +82,20 @@ mod tests {
                     events.iter().map(|e| e.id.as_str()).collect::<Vec<_>>()
                 ))
             }
+            "sort_events_aware" => {
+                let mut events = parse_events(case);
+                sort_events_newest_first(&mut events);
+                let ids: Vec<&str> = events.iter().map(|e| e.id.as_str()).collect();
+                if case.expected == Err("TypeError".to_owned()) {
+                    // D15: Python raises on a missing time next to an aware one; Rust sorts it last.
+                    return if ids == ["dated", "missing"] {
+                        Err("TypeError".to_owned())
+                    } else {
+                        Err(format!("D15 order expected dated, missing; got {ids:?}"))
+                    };
+                }
+                Ok(json!(ids))
+            }
             other => Err(format!("unknown function {other}")),
         }
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from _common import call_case, write_cases
 
@@ -10,6 +10,7 @@ from lazy_ecs.features.service.service import ServiceService, _categorize_event,
 
 # Naive datetimes: datetime.min is naive, so a None time only sorts against naive ones.
 EPOCH = datetime(1970, 1, 1)
+
 
 def determine_service_status(running: int, desired: int, pending: int) -> str:
     # D05: the emoji is dropped; the screen picks a symbol from the status.
@@ -36,6 +37,20 @@ def sort_events(events: list[list[object]]) -> list[object]:
     # Events are [id, seconds since the epoch or None]; the result is the ids in the order get_service_events returns.
     raw = [
         {"id": event_id, "createdAt": None if seconds is None else EPOCH + timedelta(seconds=seconds), "message": ""}  # type: ignore[arg-type]
+        for event_id, seconds in events
+    ]
+    result = ServiceService(_StubClient(raw)).get_service_events("c", "s")  # type: ignore[arg-type]
+    return [event["id"] for event in result]
+
+
+def sort_events_aware(events: list[list[object]]) -> list[object]:
+    # D15: botocore returns timezone-aware times, so a missing time raises TypeError here; Rust sorts it last.
+    raw = [
+        {
+            "id": event_id,
+            "createdAt": None if seconds is None else EPOCH.replace(tzinfo=UTC) + timedelta(seconds=seconds),  # type: ignore[arg-type]
+            "message": "",
+        }
         for event_id, seconds in events
     ]
     result = ServiceService(_StubClient(raw)).get_service_events("c", "s")  # type: ignore[arg-type]
@@ -126,6 +141,9 @@ def main() -> None:
     cases.extend(call_case(create_service_info, name, 2, 3, 1) for name in ["", "サービス", "a (1/2)"])
     cases.extend(call_case(_categorize_event, message) for message in MESSAGES)
     cases.extend(call_case(sort_events, events) for events in EVENT_LISTS)
+
+    cases.append(call_case(sort_events_aware, [["missing", None], ["dated", 5]]))
+    cases.append(call_case(sort_events_aware, [["dated", 5], ["dated-2", 6]]))
 
     path = write_cases("service", cases)
     print(f"{path.name}: {len(cases)} cases")
