@@ -1,0 +1,20 @@
+amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+
+hooks {
+    ["pre-commit"] {
+        stash = "git"
+        steps {
+            ["cargo-fmt"] {
+                glob = List("*.rs")
+                check = "cargo fmt --all -- --check"
+            }
+            ["dprint"] {
+                glob = List("*.md", "*.json", "*.toml", "*.yaml", "*.yml")
+                check = "dprint check"
+            }
+            ["typos"] {
+                check = "typos"
+            }
+        }
+    }
+}
