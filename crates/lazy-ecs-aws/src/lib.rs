@@ -1,7 +1,10 @@
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn package_is_named_lazy_ecs_aws() {
-        assert_eq!(env!("CARGO_PKG_NAME"), "lazy-ecs-aws");
-    }
-}
+mod actions;
+mod config;
+mod ecs;
+mod ecs_convert;
+pub mod error;
+mod logs;
+mod metrics;
+
+pub use config::Aws;
+pub use error::{AwsError, AwsErrorKind};

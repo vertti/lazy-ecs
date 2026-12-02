@@ -23,5 +23,6 @@ aws-sdk-ecs.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]
+aws-sdk-ecs = { workspace = true, features = ["test-util"] }
 aws-smithy-mocks.workspace = true
 tokio.workspace = true

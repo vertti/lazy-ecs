@@ -58,6 +58,8 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
+# The AWS SDK pins duplicates we cannot remove: block-buffer, cpufeatures, crypto-common, digest, http, syn, windows-sys.
+multiple_crate_versions = "allow"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
