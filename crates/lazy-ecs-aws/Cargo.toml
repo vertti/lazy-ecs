@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 aws-config.workspace = true
+aws-credential-types.workspace = true
 aws-sdk-cloudwatch.workspace = true
 aws-sdk-cloudwatchlogs.workspace = true
 aws-sdk-ecs.workspace = true

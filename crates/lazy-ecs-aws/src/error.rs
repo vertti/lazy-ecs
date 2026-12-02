@@ -1,3 +1,6 @@
+use std::error::Error;
+
+use aws_credential_types::provider::error::CredentialsError;
 use aws_sdk_ecs::error::{ProvideErrorMetadata, SdkError};
 pub use lazy_ecs_core::error::{AwsError, AwsErrorKind};
 
@@ -16,15 +19,26 @@ where
         }
         SdkError::TimeoutError(_) => network(operation),
         SdkError::DispatchFailure(failure) => match failure.as_connector_error() {
-            Some(connector) if connector.is_other() => AwsError::new(
+            Some(connector) if has_credentials_error(connector) => AwsError::new(
                 operation,
                 AwsErrorKind::Credentials,
-                "Could not sign the request. Check your AWS credentials.",
+                "Could not load AWS credentials.",
             ),
             _ => network(operation),
         },
         _ => AwsError::new(operation, AwsErrorKind::Service, "The request failed."),
     }
+}
+
+fn has_credentials_error(err: &(dyn Error + 'static)) -> bool {
+    let mut current = Some(err);
+    while let Some(source) = current {
+        if source.is::<CredentialsError>() {
+            return true;
+        }
+        current = source.source();
+    }
+    false
 }
 
 fn network(operation: &str) -> AwsError {
@@ -70,6 +84,8 @@ fn service_message(code: Option<&str>, message: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use aws_credential_types::provider::{ProvideCredentials, future};
+    use aws_sdk_ecs::config::SharedCredentialsProvider;
     use aws_sdk_ecs::config::retry::RetryConfig;
     use aws_sdk_ecs::error::{ConnectorError, ErrorMetadata};
     use aws_sdk_ecs::operation::list_clusters::ListClustersError;
@@ -168,18 +184,51 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_client_without_credentials_gives_a_credentials_error() {
-        let config = aws_sdk_ecs::Config::builder()
+    #[derive(Debug)]
+    struct FailingProvider;
+
+    impl ProvideCredentials for FailingProvider {
+        fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
+        where
+            Self: 'a,
+        {
+            future::ProvideCredentials::ready(Err(CredentialsError::not_loaded("no credentials")))
+        }
+    }
+
+    fn client_with(provider: Option<SharedCredentialsProvider>) -> aws_sdk_ecs::Client {
+        let mut builder = aws_sdk_ecs::Config::builder()
             .behavior_version_latest()
             .region(aws_sdk_ecs::config::Region::new("us-east-1"))
-            .http_client(create_mock_http_client())
-            .build();
-        let client = aws_sdk_ecs::Client::from_conf(config);
+            .retry_config(RetryConfig::disabled())
+            .http_client(create_mock_http_client());
+        if let Some(provider) = provider {
+            builder = builder.credentials_provider(provider);
+        }
+        aws_sdk_ecs::Client::from_conf(builder.build())
+    }
+
+    #[tokio::test]
+    async fn a_failing_credentials_provider_gives_a_credentials_error() {
+        let client = client_with(Some(SharedCredentialsProvider::new(FailingProvider)));
         let err = client.list_clusters().send().await.unwrap_err();
         assert_eq!(
             from_sdk("ListClusters", err).kind,
             AwsErrorKind::Credentials
         );
+    }
+
+    #[tokio::test]
+    async fn a_client_without_a_credentials_provider_gives_a_network_error() {
+        let client = client_with(None);
+        let err = client.list_clusters().send().await.unwrap_err();
+        assert_eq!(from_sdk("ListClusters", err).kind, AwsErrorKind::Network);
+    }
+
+    #[test]
+    fn a_closed_connection_is_a_network_error() {
+        let err =
+            ListError::dispatch_failure(ConnectorError::other("connection closed".into(), None));
+        assert_eq!(from_sdk("ListClusters", err).kind, AwsErrorKind::Network);
     }
 }

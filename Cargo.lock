@@ -1803,6 +1803,7 @@ name = "lazy-ecs-aws"
 version = "0.0.0-dev"
 dependencies = [
  "aws-config",
+ "aws-credential-types",
  "aws-sdk-cloudwatch",
  "aws-sdk-cloudwatchlogs",
  "aws-sdk-ecs",
