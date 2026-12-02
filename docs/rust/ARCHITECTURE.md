@@ -108,8 +108,6 @@ pub enum Msg {
     Key(KeyEvent),
     Tick,
     Aws { origin: ScreenId, response: Response },
-    LogEvents { origin: ScreenId, events: Vec<LogEvent> },
-    LogTailEnded { origin: ScreenId, error: Option<String> },
 }
 
 pub enum Effect {
@@ -146,6 +144,8 @@ pub enum Nav { Stay, Push(Box<dyn Screen>), Pop, Quit }
 `Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line and a tick counter. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
 
 The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(EventsScreen::new(cluster, service))` and nothing else needs to know the new type exists. That property is what lets eight agents write eight screens in parallel without merge conflicts.
+
+`Request` and `Response` have one variant per `Aws` method, with the same name in both. `Response` has two more for live tail, `LogTail(Vec<LogEvent>)` and `LogTailEnded(Option<String>)`, so a screen receives everything through `on_response`. A screen makes its own id with `ScreenId::next()` and its parent passes one to the child's constructor.
 
 `runtime.rs` owns the terminal and the tokio runtime (current-thread). It selects over the crossterm event stream, an mpsc channel of `Msg` from spawned effect tasks, and a tick interval that only runs while a screen reports it is loading or tailing. It draws once after each handled message. Live tail runs as a spawned task that the runtime aborts on `StopTail` or when its screen is popped.
 
@@ -275,7 +275,7 @@ impl Aws {
 
 `Aws` is `Clone` (the SDK clients are reference-counted), so the runtime clones it into each spawned task. The live tail stream owns everything it needs, because the runtime moves it into a task that outlives the call.
 
-`AwsError` carries the operation name, a kind (`Credentials`, `ExpiredToken`, `AccessDenied`, `NotFound`, `Throttled`, `Network`, `Service`) and a message in the `Code: message` form Python shows today. Screens branch on the kind and print the message. The type and its kind enum are defined in `lazy-ecs-core`, because screens have to match on them and may not name the AWS crate. `lazy-ecs-aws` re-exports them and owns the one function that builds an `AwsError` from an SDK error.
+`AwsError` carries the operation name, a kind (`Credentials`, `ExpiredToken`, `AccessDenied`, `NotFound`, `Throttled`, `Network`, `Service`) and a message in the `Code: message` form Python shows today. Screens branch on the kind and print the message. The type and its kind enum are defined in `lazy-ecs-core`, because screens have to match on them and may not name the AWS crate. `lazy-ecs-aws` re-exports them and owns `error::from_sdk(operation, err)`, the one function that builds an `AwsError` from an SDK error. It is a free function because an inherent method would have to live in core.
 
 Batch limits live here and nowhere else: `describe_services` takes 10 names, `describe_tasks` takes 100 ARNs. Batches run concurrently. Lists use the SDK paginators. Retries stay at the SDK standard mode with 3 attempts.
 
