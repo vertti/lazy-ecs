@@ -16,12 +16,16 @@ pub fn task_id(task_arn: &str) -> &str {
 
 #[must_use]
 pub fn short_task_id(task_arn: &str) -> String {
-    task_id(task_arn).chars().take(8).collect()
+    extract_task_id(task_arn, 8)
 }
 
 #[must_use]
-pub fn extract_task_id(task_arn: &str) -> String {
-    short_task_id(task_arn)
+pub fn extract_task_id(task_arn: &str, length: usize) -> String {
+    let id = task_id(task_arn);
+    if length == 0 {
+        return id.to_owned();
+    }
+    id.chars().take(length).collect()
 }
 
 #[must_use]
@@ -100,7 +104,21 @@ mod tests {
         for (arn, full, short) in cases {
             assert_eq!(task_id(arn), full, "{arn}");
             assert_eq!(short_task_id(arn), short, "{arn}");
-            assert_eq!(extract_task_id(arn), short, "{arn}");
+            assert_eq!(extract_task_id(arn, 8), short, "{arn}");
+        }
+    }
+
+    #[test]
+    fn extract_task_id_takes_length_characters_and_zero_means_all() {
+        let arn = "c/タスクabc123456789";
+        let cases = [
+            (0, "タスクabc123456789"),
+            (1, "タ"),
+            (12, "タスクabc123456"),
+            (100, "タスクabc123456789"),
+        ];
+        for (length, expected) in cases {
+            assert_eq!(extract_task_id(arn, length), expected, "{length}");
         }
     }
 

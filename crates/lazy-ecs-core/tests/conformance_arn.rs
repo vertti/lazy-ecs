@@ -15,7 +15,17 @@ mod tests {
         let arg = str_arg(case, 0);
         let text = match case.function.as_str() {
             "extract_name_from_arn" => extract_name_from_arn(arg).to_owned(),
-            "extract_task_id" => extract_task_id(arg),
+            "extract_task_id" => {
+                let Some(length) = case
+                    .args
+                    .get(1)
+                    .and_then(Value::as_u64)
+                    .and_then(|n| usize::try_from(n).ok())
+                else {
+                    return Err("extract_task_id needs a length".to_owned());
+                };
+                extract_task_id(arg, length)
+            }
             "task_id" => task_id(arg).to_owned(),
             "short_task_id" => short_task_id(arg),
             "extract_task_def_family" => extract_task_def_family(arg).to_owned(),

@@ -17,25 +17,31 @@
 {"args": ["/leading"], "fn": "extract_name_from_arn", "ok": "leading"}
 {"args": ["a//b"], "fn": "extract_name_from_arn", "ok": "b"}
 {"args": ["a/b/c/d"], "fn": "extract_name_from_arn", "ok": "d"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:cluster/production"], "fn": "extract_task_id", "ok": "producti"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:service/production/web-api"], "fn": "extract_task_id", "ok": "web-api"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "extract_task_id", "ok": "abc123de"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc"], "fn": "extract_task_id", "ok": "abc"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/12345678"], "fn": "extract_task_id", "ok": "12345678"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/123456789"], "fn": "extract_task_id", "ok": "12345678"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/abc123def456"], "fn": "extract_task_id", "ok": "abc123de"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/"], "fn": "extract_task_id", "ok": ""}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク"], "fn": "extract_task_id", "ok": "タスクタスクタス"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/ééééééééééé"], "fn": "extract_task_id", "ok": "éééééééé"}
-{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀"], "fn": "extract_task_id", "ok": "😀😀😀😀😀😀😀😀"}
-{"args": ["arn:aws-cn:ecs:cn-north-1:123456789012:task/production/abc123def456"], "fn": "extract_task_id", "ok": "abc123de"}
-{"args": ["arn:aws-us-gov:ecs:us-gov-west-1:123456789012:task/production/abc123def456"], "fn": "extract_task_id", "ok": "abc123de"}
-{"args": ["just-a-name"], "fn": "extract_task_id", "ok": "just-a-n"}
-{"args": [""], "fn": "extract_task_id", "ok": ""}
-{"args": ["/"], "fn": "extract_task_id", "ok": ""}
-{"args": ["/leading"], "fn": "extract_task_id", "ok": "leading"}
-{"args": ["a//b"], "fn": "extract_task_id", "ok": "b"}
-{"args": ["a/b/c/d"], "fn": "extract_task_id", "ok": "d"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456", 0], "fn": "extract_task_id", "ok": "abc123def456"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456", 1], "fn": "extract_task_id", "ok": "a"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456", 8], "fn": "extract_task_id", "ok": "abc123de"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456", 12], "fn": "extract_task_id", "ok": "abc123def456"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456", 100], "fn": "extract_task_id", "ok": "abc123def456"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク", 0], "fn": "extract_task_id", "ok": "タスクタスクタスクタスク"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク", 1], "fn": "extract_task_id", "ok": "タ"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク", 8], "fn": "extract_task_id", "ok": "タスクタスクタス"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク", 12], "fn": "extract_task_id", "ok": "タスクタスクタスクタスク"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク", 100], "fn": "extract_task_id", "ok": "タスクタスクタスクタスク"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀", 0], "fn": "extract_task_id", "ok": "😀😀😀😀😀😀😀😀😀😀"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀", 1], "fn": "extract_task_id", "ok": "😀"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀", 8], "fn": "extract_task_id", "ok": "😀😀😀😀😀😀😀😀"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀", 12], "fn": "extract_task_id", "ok": "😀😀😀😀😀😀😀😀😀😀"}
+{"args": ["arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀", 100], "fn": "extract_task_id", "ok": "😀😀😀😀😀😀😀😀😀😀"}
+{"args": ["just-a-name", 0], "fn": "extract_task_id", "ok": "just-a-name"}
+{"args": ["just-a-name", 1], "fn": "extract_task_id", "ok": "j"}
+{"args": ["just-a-name", 8], "fn": "extract_task_id", "ok": "just-a-n"}
+{"args": ["just-a-name", 12], "fn": "extract_task_id", "ok": "just-a-name"}
+{"args": ["just-a-name", 100], "fn": "extract_task_id", "ok": "just-a-name"}
+{"args": ["", 0], "fn": "extract_task_id", "ok": ""}
+{"args": ["", 1], "fn": "extract_task_id", "ok": ""}
+{"args": ["", 8], "fn": "extract_task_id", "ok": ""}
+{"args": ["", 12], "fn": "extract_task_id", "ok": ""}
+{"args": ["", 100], "fn": "extract_task_id", "ok": ""}
 {"args": ["arn:aws:ecs:us-east-1:123456789012:cluster/production"], "fn": "task_id", "ok": "production"}
 {"args": ["arn:aws:ecs:us-east-1:123456789012:service/production/web-api"], "fn": "task_id", "ok": "web-api"}
 {"args": ["arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "task_id", "ok": "abc123def456"}

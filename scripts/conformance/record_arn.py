@@ -48,6 +48,16 @@ TASK_DEF_ARNS = [
 ]
 
 
+LENGTH_ARNS = [
+    "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456",
+    "arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスクタスクタスクタスク",
+    "arn:aws:ecs:us-east-1:123456789012:task/c/😀😀😀😀😀😀😀😀😀😀",
+    "just-a-name",
+    "",
+]
+LENGTHS = [0, 1, 8, 12, 100]
+
+
 def _context(task_arn: str) -> ContainerContext:
     return ContainerContext(
         cluster_name="c",
@@ -69,7 +79,7 @@ def short_task_id(task_arn: str) -> str:
 
 def main() -> None:
     cases = [call_case(extract_name_from_arn, arn) for arn in ARNS]
-    cases.extend(call_case(extract_task_id, arn) for arn in ARNS)
+    cases.extend(call_case(extract_task_id, arn, length) for arn in LENGTH_ARNS for length in LENGTHS)
     cases.extend(call_case(task_id, arn) for arn in ARNS)
     cases.extend(call_case(short_task_id, arn) for arn in ARNS)
     cases.extend(call_case(extract_task_def_family, arn) for arn in TASK_DEF_ARNS)
