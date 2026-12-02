@@ -107,6 +107,7 @@ async fn list_groups(client: &Client, prefix: &str) -> Result<Vec<String>, AwsEr
         .send();
     let mut names = Vec::new();
     let mut seen = HashSet::new();
+    let mut seen_tokens = HashSet::new();
     for _ in 0..LOG_GROUP_MAX_PAGES {
         let Some(page) = pages.next().await else {
             break;
@@ -120,6 +121,12 @@ async fn list_groups(client: &Client, prefix: &str) -> Result<Vec<String>, AwsEr
             if !name.is_empty() && seen.insert(name.to_owned()) {
                 names.push(name.to_owned());
             }
+        }
+        if page
+            .next_token()
+            .is_some_and(|token| !token.is_empty() && !seen_tokens.insert(token.to_owned()))
+        {
+            break;
         }
     }
     Ok(names)
@@ -441,6 +448,23 @@ mod tests {
             .unwrap();
         assert_eq!(names, ["/ecs/b", "/ecs/a", "/ecs/c"]);
         assert_eq!(page_two.num_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn log_groups_stop_on_a_token_seen_before() {
+        let rules: Vec<Rule> = [("/ecs/a", "A"), ("/ecs/b", "B"), ("/ecs/c", "A")]
+            .into_iter()
+            .map(|(name, token)| {
+                mock!(Client::describe_log_groups)
+                    .then_output(move || groups_page(&[name], Some(token)))
+            })
+            .chain([mock!(Client::describe_log_groups)
+                .then_error(|| DescribeLogGroupsError::generic(metadata("ThrottlingException")))])
+            .collect();
+        let refs: Vec<&Rule> = rules.iter().collect();
+        let names = list_groups(&client(&refs), "/ecs").await.unwrap();
+        assert_eq!(names, ["/ecs/a", "/ecs/b", "/ecs/c"]);
+        assert_eq!(rules.iter().map(Rule::num_calls).sum::<usize>(), 3);
     }
 
     #[tokio::test]
