@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_profile_flag_wins_over_an_empty_variable() {
+    fn explicit_profile_wins_over_an_empty_variable() {
         let env = EnvSnapshot {
             profile: Some(String::new()),
             ..EnvSnapshot::default()
