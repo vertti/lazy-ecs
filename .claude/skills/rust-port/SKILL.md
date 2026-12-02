@@ -34,8 +34,8 @@ Never compute an expected value with the code under test. Copy it from the Pytho
 
 The Python functions are the ground truth, so we record what they return and replay it in Rust. `console_url` is the worked example.
 
-1. Write `scripts/conformance/record_<module>.py`. It imports the Python functions, calls each over a list of inputs, and writes `crates/lazy-ecs-core/tests/conformance/<module>.jsonl` through `_common.write_cases`. Each line is `{"fn": ..., "args": [...], "ok": ...}`.
-2. Build the input list so that every branch of the Python function is taken at least once. Add the inputs from the Python tests. Add edge inputs: empty string, missing separators, non-ASCII text, zero and negative numbers, a `None` wherever Python accepts one.
+1. Write `scripts/conformance/record_<module>.py`. It imports the Python functions, calls each over a list of inputs, and writes `crates/lazy-ecs-core/tests/conformance/<module>.jsonl` through `_common.write_cases`. Each line is `{"fn": ..., "args": [...], "ok": ...}`, or `"err": <exception class name>` in place of `ok` when the Python function raises. A recorded exception is a decision, not a case to match: report it in the PR and say what the Rust function returns for that input.
+2. Build the input list so that every branch of the Python function is taken at least once. Add the inputs from the Python tests. Add edge inputs: empty string, missing separators, non-ASCII text, zero and negative numbers, a `None` wherever Python accepts one. Vary one argument at a time around a base case. Do not take the cross product of the lists; it repeats the same path and buries the cases that matter.
 3. Run the recorder. `_common` runs every call twice and fails if the results differ.
 4. Write `crates/lazy-ecs-core/tests/conformance_<module>.rs`. It loads the file, calls the Rust function for each case, and compares. The test prints "N compared, M differences" and fails when M is above zero.
 
