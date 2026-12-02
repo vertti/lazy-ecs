@@ -30,7 +30,7 @@ pub async fn clusters(&self) -> Result<Vec<Cluster>, AwsError> {
         .send()
         .try_collect()
         .await
-        .map_err(|err| AwsError::from_sdk("ListClusters", err))?;
+        .map_err(|err| error::from_sdk("ListClusters", err))?;
     Ok(arns.into_iter().map(cluster_from_arn).collect())
 }
 ```
@@ -49,7 +49,7 @@ Each SDK type has one pure function that turns it into the core type. Keep those
 
 ## Errors
 
-Use `AwsError::from_sdk(operation, err)` everywhere. It keeps the service's error code and message and classifies the kind. Never match on message text. Never show a `Debug` rendering of an SDK error.
+Use `error::from_sdk(operation, err)` everywhere. It keeps the service's error code and message and classifies the kind. Never match on message text. Never show a `Debug` rendering of an SDK error.
 
 ## Tests
 
