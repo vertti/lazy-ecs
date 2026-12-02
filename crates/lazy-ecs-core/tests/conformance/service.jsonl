@@ -1,0 +1,85 @@
+{"args": [3, 3, 0], "fn": "determine_service_status", "ok": "HEALTHY"}
+{"args": [1, 3, 2], "fn": "determine_service_status", "ok": "SCALING"}
+{"args": [5, 3, 0], "fn": "determine_service_status", "ok": "OVER_SCALED"}
+{"args": [3, 3, 1], "fn": "determine_service_status", "ok": "PENDING"}
+{"args": [0, 0, 0], "fn": "determine_service_status", "ok": "HEALTHY"}
+{"args": [0, 0, 2], "fn": "determine_service_status", "ok": "PENDING"}
+{"args": [2, 3, 0], "fn": "determine_service_status", "ok": "SCALING"}
+{"args": [4, 3, 2], "fn": "determine_service_status", "ok": "OVER_SCALED"}
+{"args": [1, 3, 0], "fn": "determine_service_status", "ok": "SCALING"}
+{"args": [-1, 0, 0], "fn": "determine_service_status", "ok": "SCALING"}
+{"args": [0, -1, 0], "fn": "determine_service_status", "ok": "OVER_SCALED"}
+{"args": [3, 3, -1], "fn": "determine_service_status", "ok": "PENDING"}
+{"args": [2147483647, 2147483647, 0], "fn": "determine_service_status", "ok": "HEALTHY"}
+{"args": [-2147483648, 2147483647, 0], "fn": "determine_service_status", "ok": "SCALING"}
+{"args": ["web-api", 3, 3, 0], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 0, "running_count": 3, "service_name": "web-api", "status": "HEALTHY"}}
+{"args": ["web-api", 1, 3, 2], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 2, "running_count": 1, "service_name": "web-api", "status": "SCALING"}}
+{"args": ["web-api", 5, 3, 0], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 0, "running_count": 5, "service_name": "web-api", "status": "OVER_SCALED"}}
+{"args": ["web-api", 3, 3, 1], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 1, "running_count": 3, "service_name": "web-api", "status": "PENDING"}}
+{"args": ["web-api", 0, 0, 0], "fn": "create_service_info", "ok": {"desired_count": 0, "pending_count": 0, "running_count": 0, "service_name": "web-api", "status": "HEALTHY"}}
+{"args": ["web-api", 0, 0, 2], "fn": "create_service_info", "ok": {"desired_count": 0, "pending_count": 2, "running_count": 0, "service_name": "web-api", "status": "PENDING"}}
+{"args": ["web-api", 2, 3, 0], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 0, "running_count": 2, "service_name": "web-api", "status": "SCALING"}}
+{"args": ["web-api", 4, 3, 2], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 2, "running_count": 4, "service_name": "web-api", "status": "OVER_SCALED"}}
+{"args": ["web-api", 1, 3, 0], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 0, "running_count": 1, "service_name": "web-api", "status": "SCALING"}}
+{"args": ["web-api", -1, 0, 0], "fn": "create_service_info", "ok": {"desired_count": 0, "pending_count": 0, "running_count": -1, "service_name": "web-api", "status": "SCALING"}}
+{"args": ["web-api", 0, -1, 0], "fn": "create_service_info", "ok": {"desired_count": -1, "pending_count": 0, "running_count": 0, "service_name": "web-api", "status": "OVER_SCALED"}}
+{"args": ["web-api", 3, 3, -1], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": -1, "running_count": 3, "service_name": "web-api", "status": "PENDING"}}
+{"args": ["web-api", 2147483647, 2147483647, 0], "fn": "create_service_info", "ok": {"desired_count": 2147483647, "pending_count": 0, "running_count": 2147483647, "service_name": "web-api", "status": "HEALTHY"}}
+{"args": ["web-api", -2147483648, 2147483647, 0], "fn": "create_service_info", "ok": {"desired_count": 2147483647, "pending_count": 0, "running_count": -2147483648, "service_name": "web-api", "status": "SCALING"}}
+{"args": ["", 2, 3, 1], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 1, "running_count": 2, "service_name": "", "status": "SCALING"}}
+{"args": ["サービス", 2, 3, 1], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 1, "running_count": 2, "service_name": "サービス", "status": "SCALING"}}
+{"args": ["a (1/2)", 2, 3, 1], "fn": "create_service_info", "ok": {"desired_count": 3, "pending_count": 1, "running_count": 2, "service_name": "a (1/2)", "status": "SCALING"}}
+{"args": ["has started a deployment"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["task definition updated"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["service web-api has started deployment"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["deployment completed successfully"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["stopped 2 running tasks"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["has started 3 tasks"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["registered 1 targets in target-group"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["deregistered 1 targets in target-group"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["has reached a steady state with 3 running tasks"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["desired count changed from 2 to 4"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["capacity provider scaling"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["service is scaling up"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["task failed to start"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["service is unhealthy"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["unable to place task"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["deployment failed due to error"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["task stopped unexpectedly with error"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["ELB health check configuration has been changed"], "fn": "_categorize_event", "ok": "other"}
+{"args": ["service discovery configuration changed"], "fn": "_categorize_event", "ok": "other"}
+{"args": ["random message that doesn't fit categories"], "fn": "_categorize_event", "ok": "other"}
+{"args": ["task definition family revision changed"], "fn": "_categorize_event", "ok": "other"}
+{"args": [""], "fn": "_categorize_event", "ok": "other"}
+{"args": ["   "], "fn": "_categorize_event", "ok": "other"}
+{"args": ["FAILED"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["Deployment"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["SCALE"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["Desired Count"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["desired  count"], "fn": "_categorize_event", "ok": "other"}
+{"args": ["steady-state"], "fn": "_categorize_event", "ok": "other"}
+{"args": ["scaling failed"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["started scaling"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["errors"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["redeploy"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["unstarted"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["TARGETS"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["İstanbul started"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["ǅ error"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["ΑΣ scale"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["ΣΑΣ unable"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["ß capacity"], "fn": "_categorize_event", "ok": "scaling"}
+{"args": ["ŞERROR"], "fn": "_categorize_event", "ok": "failure"}
+{"args": ["名前 deploy"], "fn": "_categorize_event", "ok": "deployment"}
+{"args": ["エラー"], "fn": "_categorize_event", "ok": "other"}
+{"args": [[]], "fn": "sort_events", "ok": []}
+{"args": [[["only", 5]]], "fn": "sort_events", "ok": ["only"]}
+{"args": [[["only-none", null]]], "fn": "sort_events", "ok": ["only-none"]}
+{"args": [[["older", 10], ["newer", 12], ["middle", 11]]], "fn": "sort_events", "ok": ["newer", "middle", "older"]}
+{"args": [[["a", 1], ["b", 2], ["c", 3]]], "fn": "sort_events", "ok": ["c", "b", "a"]}
+{"args": [[["c", 3], ["b", 2], ["a", 1]]], "fn": "sort_events", "ok": ["c", "b", "a"]}
+{"args": [[["tie-1", 5], ["tie-2", 5], ["tie-3", 5]]], "fn": "sort_events", "ok": ["tie-1", "tie-2", "tie-3"]}
+{"args": [[["none-1", null], ["dated", 5], ["none-2", null]]], "fn": "sort_events", "ok": ["dated", "none-1", "none-2"]}
+{"args": [[["none", null], ["old", -100], ["zero", 0], ["new", 100]]], "fn": "sort_events", "ok": ["new", "zero", "old", "none"]}
+{"args": [[["x", null], ["y", null], ["z", null]]], "fn": "sort_events", "ok": ["x", "y", "z"]}
+{"args": [[["t1", 7], ["n1", null], ["t2", 7], ["n2", null], ["hi", 9]]], "fn": "sort_events", "ok": ["hi", "t1", "t2", "n1", "n2"]}
