@@ -8,7 +8,7 @@ mod tests {
 
     use super::common::{Case, replay, str_arg};
 
-    fn run(case: &Case) -> Value {
+    fn run(case: &Case) -> Result<Value, String> {
         let url = match case.function.as_str() {
             "build_cluster_url" => build_cluster_url(str_arg(case, 0), str_arg(case, 1)),
             "build_service_url" => {
@@ -17,9 +17,9 @@ mod tests {
             "build_task_url" => {
                 build_task_url(str_arg(case, 0), str_arg(case, 1), str_arg(case, 2))
             }
-            other => panic!("unknown function {other}"),
+            other => return Err(format!("unknown function {other}")),
         };
-        Value::String(url)
+        Ok(Value::String(url))
     }
 
     #[test]
