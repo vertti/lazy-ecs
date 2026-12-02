@@ -14,7 +14,7 @@ This file is the orchestrator's runbook. It is deleted in the cutover PR. The de
 ## Branches
 
 - `rust` is the integration branch, cut from `main`. Nothing is released from it.
-- Each unit works on `rust/<unit>-<slug>` and opens a PR into `rust`.
+- Each unit works on `rust-<unit>-<slug>` and opens a PR into `rust`. A `rust/` prefix is not possible while the branch `rust` exists.
 - The Python code stays untouched on `rust` until the cutover unit. It is the reference the ports are checked against.
 - `main` keeps receiving Renovate updates for Python. The orchestrator merges `main` into `rust` at each wave gate.
 - The last PR is `rust` into `main`. The owner reviews and merges that one.
@@ -105,7 +105,8 @@ The orchestrator fills this in for each implementer. The brief is the implemente
 ```
 You are porting one unit of the lazy-ecs Rust rewrite. Unit: <id> <name>.
 
-Setup: in your worktree run `git fetch origin rust && git switch -c rust/<id>-<slug> origin/rust`.
+Setup: in your worktree run `git fetch origin rust && git switch -c rust-<id>-<slug> origin/rust`, then `mise trust && mise install`.
+The plan is approved. Implement it; do not stop to ask for confirmation.
 
 Read first, in this order:
 1. .claude/skills/rust-port/SKILL.md and .claude/skills/rust-style/SKILL.md
@@ -201,3 +202,12 @@ Out of scope for the rewrite. Add to this list instead of growing a unit.
 - Sparklines for the metrics view.
 - A screenshot generator that renders `TestBackend` buffers to SVG, to replace `scripts/generate_screenshots.py`.
 - Auto-refresh of service and task lists.
+
+Found during the rewrite and assigned to a later unit:
+
+- F0b: add `--fail-on-empty` to the `duplicates` task now that there is Rust code to scan.
+- F0b: extend the `deny.toml` licence list for the AWS dependency tree, then remove `unused-allowed-license = "allow"`.
+- I2: remove `publish = false` from the two library crates (decision 6).
+- I2: set Linux size budgets from CI measurements. Only the macOS budget exists.
+- I2: `ci.yml` and `release.yml` call `jdx/mise-action` without `install_args`, so the Python jobs install every Rust tool once `mise.toml` reaches `main`.
+- I2: the `size` task reads `target/release/lazy-ecs` and ignores `CARGO_TARGET_DIR`.

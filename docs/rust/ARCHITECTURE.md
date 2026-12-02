@@ -353,16 +353,17 @@ The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. It ou
 
 `mise.toml` pins Rust 1.100.1 with rustfmt and clippy, plus cargo-nextest, cargo-deny, cargo-shear, cargo-insta, typos, sccache, hk, dprint, actionlint and zizmor. `sccache` is the compiler wrapper so that parallel worktrees share compiled dependencies.
 
-| Task                   | Runs                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `mise run fmt`         | `cargo fmt --all -- --check`, `dprint check`                                                |
-| `mise run lint`        | `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `mise run layering` |
-| `mise run test`        | `cargo nextest run --workspace`, including conformance replay                               |
-| `mise run deny`        | `cargo deny check`, `cargo shear`, `typos`                                                  |
-| `mise run size`        | release build, fail over budget, print the size                                             |
-| `mise run ci`          | all of the above                                                                            |
-| `mise run conformance` | regenerate the case files from the Python functions                                         |
-| `mise run duplicates`  | jscpd with the umi-tools-rs settings                                                        |
+| Task                   | Runs                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `mise run fmt`         | `cargo fmt --all -- --check`, `dprint check`                                                         |
+| `mise run lint`        | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `mise run layering` |
+| `mise run test`        | `cargo nextest run --workspace --locked`, including conformance replay                               |
+| `mise run deny`        | `cargo deny --workspace --locked check`, `cargo shear`, `typos`                                      |
+| `mise run size`        | release build, fail over budget, print the size                                                      |
+| `mise run ci`          | all of the above                                                                                     |
+| `mise run conformance` | regenerate the case files from the Python functions                                                  |
+| `mise run duplicates`  | jscpd with the umi-tools-rs settings                                                                 |
+| `mise run coverage`    | `cargo llvm-cov nextest --workspace --locked`, LCOV output for Codecov                               |
 
 hk runs format and typos checks before commit. Nothing slow goes in a hook.
 
