@@ -2,7 +2,8 @@
 dprint = "0.64.3"
 python = "3.15.2"
 uv = "0.12.18"
-rust = { version = "1.100.1", profile = "default" }
+rust = { version = "1.100.1", profile = "default", components = "llvm-tools-preview" }
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
 cargo-nextest = "0.9.152"
 cargo-deny = "0.22.2"
 "github:Boshen/cargo-shear" = "1.14.1"
@@ -23,7 +24,7 @@ run = ["cargo fmt --all -- --check", "dprint check"]
 description = "Check formatting"
 
 [tasks.lint]
-run = ["cargo clippy --workspace --all-targets --all-features -- -D warnings", "mise run layering"]
+run = ["cargo clippy --locked --workspace --all-targets --all-features -- -D warnings", "mise run layering"]
 description = "Run clippy (strict) and the layering check"
 
 [tasks.layering]
@@ -40,11 +41,11 @@ fi
 '''
 
 [tasks.test]
-run = "cargo nextest run --workspace"
+run = "cargo nextest run --locked --workspace"
 description = "Run tests (nextest fails when no tests run)"
 
 [tasks.deny]
-run = ["cargo deny check", "cargo shear", "typos"]
+run = ["cargo deny --workspace --locked check", "cargo shear", "typos"]
 description = "Supply chain, unused dependencies, spelling"
 
 [tasks.size]
@@ -63,6 +64,10 @@ fi
 [tasks.duplicates]
 run = "uvx --from jscpd==5.2.1 jscpd --config .jscpd.json --exit-code 1 src crates"
 description = "Reject duplicated Rust blocks"
+
+[tasks.coverage]
+run = "cargo llvm-cov nextest --workspace --locked --lcov --output-path target/lcov.info"
+description = "Write lcov coverage to target/lcov.info"
 
 [tasks.ci]
 depends = ["fmt", "lint", "test", "deny", "size"]
