@@ -112,4 +112,51 @@ mod tests {
         assert_eq!(output.status.code(), Some(2), "{stderr}");
         assert!(!stderr.contains("region"), "{stderr}");
     }
+
+    const NO_REGION: &str = "error: No AWS region is configured. Pass --region or set AWS_REGION or AWS_DEFAULT_REGION.\n";
+    const PROD_PROFILE: &str = "[profile prod]\nregion = eu-west-1\naws_access_key_id = AKIAEXAMPLE\naws_secret_access_key = s3cr3t-value\n";
+
+    #[test]
+    fn empty_default_profile_variable_does_not_fall_through_to_aws_profile() {
+        let sandbox = Sandbox::new("empty-default-profile", PROD_PROFILE);
+        let env = [("AWS_DEFAULT_PROFILE", ""), ("AWS_PROFILE", "prod")];
+        let output = sandbox.run(&[], &env);
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(text(&output.stdout), "");
+        assert_eq!(
+            text(&output.stderr),
+            "error: AWS_DEFAULT_PROFILE is set but empty. Unset it or give it a profile name.\n"
+        );
+    }
+
+    #[test]
+    fn empty_aws_profile_variable_is_a_startup_error() {
+        let sandbox = Sandbox::new("empty-profile", PROD_PROFILE);
+        let output = sandbox.run(&[], &[("AWS_PROFILE", "")]);
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(
+            text(&output.stderr),
+            "error: AWS_PROFILE is set but empty. Unset it or give it a profile name.\n"
+        );
+    }
+
+    #[test]
+    fn empty_region_variables_are_a_startup_error() {
+        for variable in ["AWS_REGION", "AWS_DEFAULT_REGION"] {
+            let sandbox = Sandbox::new(&format!("empty-{variable}"), "");
+            let mut env = ENV_CREDENTIALS.to_vec();
+            env.push((variable, ""));
+            let output = sandbox.run(&[], &env);
+            assert_eq!(output.status.code(), Some(2), "{variable}");
+            assert_eq!(text(&output.stderr), NO_REGION, "{variable}");
+        }
+    }
+
+    #[test]
+    fn empty_region_variable_replaces_the_profile_region() {
+        let sandbox = Sandbox::new("empty-region-profile", PROD_PROFILE);
+        let output = sandbox.run(&["--profile", "prod"], &[("AWS_REGION", "")]);
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(text(&output.stderr), NO_REGION);
+    }
 }

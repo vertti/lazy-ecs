@@ -28,13 +28,13 @@ pub(crate) struct EnvSnapshot {
 
 impl EnvSnapshot {
     fn capture() -> Self {
-        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        let var = |name: &str| std::env::var(name).ok();
         Self {
             default_profile: var("AWS_DEFAULT_PROFILE"),
             profile: var("AWS_PROFILE"),
             region: var("AWS_REGION"),
             default_region: var("AWS_DEFAULT_REGION"),
-            vault: var("AWS_VAULT"),
+            vault: var("AWS_VAULT").filter(|value| !value.is_empty()),
         }
     }
 }
@@ -43,6 +43,7 @@ impl EnvSnapshot {
 pub(crate) enum ProfileSelection {
     Explicit(String),
     FromEnv(String),
+    EmptyVariable(&'static str),
     Default,
 }
 
@@ -67,12 +68,17 @@ fn non_empty(value: Option<&String>) -> Option<&String> {
 }
 
 pub(crate) fn resolve(auth: &AuthOptions, env: &EnvSnapshot) -> Resolution {
-    let profile = match (
-        non_empty(auth.profile.as_ref()),
-        env.default_profile.as_ref().or(env.profile.as_ref()),
-    ) {
+    let from_env = match (&env.default_profile, &env.profile) {
+        (Some(name), _) => Some(("AWS_DEFAULT_PROFILE", name)),
+        (None, Some(name)) => Some(("AWS_PROFILE", name)),
+        (None, None) => None,
+    };
+    let profile = match (non_empty(auth.profile.as_ref()), from_env) {
         (Some(name), _) => ProfileSelection::Explicit(name.clone()),
-        (None, Some(name)) => ProfileSelection::FromEnv(name.clone()),
+        (None, Some((variable, name))) if name.is_empty() => {
+            ProfileSelection::EmptyVariable(variable)
+        }
+        (None, Some((_, name))) => ProfileSelection::FromEnv(name.clone()),
         (None, None) => ProfileSelection::Default,
     };
     let (region, region_source) = match (
@@ -88,7 +94,9 @@ pub(crate) fn resolve(auth: &AuthOptions, env: &EnvSnapshot) -> Resolution {
     let profile_label = match &profile {
         ProfileSelection::Explicit(name) => name.clone(),
         ProfileSelection::FromEnv(name) => env.vault.clone().unwrap_or_else(|| name.clone()),
-        ProfileSelection::Default => env.vault.clone().unwrap_or_else(|| "default".to_owned()),
+        ProfileSelection::EmptyVariable(_) | ProfileSelection::Default => {
+            env.vault.clone().unwrap_or_else(|| "default".to_owned())
+        }
     };
     Resolution {
         profile,
@@ -107,6 +115,17 @@ fn credentials_error(err: &CredentialsError) -> AwsError {
     AwsError::new("Connect", AwsErrorKind::Credentials, message)
 }
 
+fn check_selection(resolution: &Resolution) -> Result<(), AwsError> {
+    match resolution.profile {
+        ProfileSelection::EmptyVariable(variable) => Err(AwsError::new(
+            "Connect",
+            AwsErrorKind::Credentials,
+            &format!("{variable} is set but empty. Unset it or give it a profile name."),
+        )),
+        _ => Ok(()),
+    }
+}
+
 async fn load_config(resolution: &Resolution) -> SdkConfig {
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .retry_config(RetryConfig::standard().with_max_attempts(MAX_ATTEMPTS));
@@ -114,7 +133,7 @@ async fn load_config(resolution: &Resolution) -> SdkConfig {
         ProfileSelection::Explicit(name) | ProfileSelection::FromEnv(name) => {
             loader = loader.profile_name(name);
         }
-        ProfileSelection::Default => {}
+        ProfileSelection::EmptyVariable(_) | ProfileSelection::Default => {}
     }
     if let Some(region) = &resolution.region {
         loader = loader.region(Region::new(region.clone()));
@@ -179,10 +198,12 @@ impl Aws {
     /// loaded.
     pub async fn connect(auth: &AuthOptions) -> Result<Self, AwsError> {
         let resolution = resolve(auth, &EnvSnapshot::capture());
+        check_selection(&resolution)?;
         let config = load_config(&resolution).await;
         let region = config
             .region()
             .map(ToString::to_string)
+            .filter(|region| !region.is_empty())
             .ok_or_else(|| AwsError::new("Connect", AwsErrorKind::Credentials, NO_REGION))?;
         let config = with_explicit_profile(config, &resolution.profile, &region);
         check_credentials(&config).await?;
@@ -215,6 +236,7 @@ mod tests {
         reason = "no non-deprecated way to feed a profile file to the provider"
     )]
     use aws_config::profile::profile_file::{ProfileFileKind, ProfileFiles};
+    use aws_credential_types::Credentials;
     use aws_smithy_http_client::test_util::capture_request;
 
     use super::*;
@@ -388,5 +410,106 @@ mod tests {
             request.expect_request().uri().to_string(),
             "https://sts.eu-west-1.amazonaws.com/"
         );
+    }
+
+    #[test]
+    fn empty_profile_variables_are_selected_and_never_fall_through() {
+        let cases = [
+            (
+                EnvSnapshot {
+                    default_profile: Some(String::new()),
+                    profile: Some(text("prod")),
+                    ..EnvSnapshot::default()
+                },
+                ProfileSelection::EmptyVariable("AWS_DEFAULT_PROFILE"),
+            ),
+            (
+                EnvSnapshot {
+                    profile: Some(String::new()),
+                    ..EnvSnapshot::default()
+                },
+                ProfileSelection::EmptyVariable("AWS_PROFILE"),
+            ),
+        ];
+        for (env, expected) in cases {
+            let resolution = resolve(&auth(None, None), &env);
+            assert_eq!(resolution.profile, expected, "{env:?}");
+        }
+    }
+
+    #[test]
+    fn empty_profile_flag_wins_over_an_empty_variable() {
+        let env = EnvSnapshot {
+            profile: Some(String::new()),
+            ..EnvSnapshot::default()
+        };
+        let resolution = resolve(&auth(Some("flag"), None), &env);
+        assert_eq!(resolution.profile, ProfileSelection::Explicit(text("flag")));
+    }
+
+    #[test]
+    fn empty_profile_variable_is_a_startup_error_naming_the_variable() {
+        let resolution = resolve(
+            &auth(None, None),
+            &EnvSnapshot {
+                default_profile: Some(String::new()),
+                ..EnvSnapshot::default()
+            },
+        );
+        let err = check_selection(&resolution).unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::Credentials);
+        assert_eq!(
+            err.message,
+            "AWS_DEFAULT_PROFILE is set but empty. Unset it or give it a profile name."
+        );
+    }
+
+    #[test]
+    fn empty_region_variables_are_selected_and_never_fall_through() {
+        let cases = [
+            (
+                EnvSnapshot {
+                    region: Some(String::new()),
+                    default_region: Some(text("eu-west-1")),
+                    ..EnvSnapshot::default()
+                },
+                RegionSource::AwsRegion,
+            ),
+            (
+                EnvSnapshot {
+                    default_region: Some(String::new()),
+                    ..EnvSnapshot::default()
+                },
+                RegionSource::AwsDefaultRegion,
+            ),
+        ];
+        for (env, source) in cases {
+            let resolution = resolve(&auth(None, None), &env);
+            assert_eq!(resolution.region, Some(String::new()), "{env:?}");
+            assert_eq!(resolution.region_source, source, "{env:?}");
+        }
+    }
+
+    #[test]
+    fn empty_region_flag_counts_as_not_given() {
+        let env = EnvSnapshot {
+            region: Some(text("eu-west-1")),
+            ..EnvSnapshot::default()
+        };
+        let resolution = resolve(&auth(None, Some("")), &env);
+        assert_eq!(resolution.region_source, RegionSource::AwsRegion);
+    }
+
+    #[tokio::test]
+    async fn check_credentials_accepts_a_working_provider() {
+        let provider = SharedCredentialsProvider::new(Credentials::new(
+            "AKIAEXAMPLE",
+            "secret",
+            None,
+            None,
+            "test",
+        ));
+        let config = SdkConfig::builder().credentials_provider(provider).build();
+        assert_eq!(check_credentials(&config).await, Ok(()));
     }
 }
