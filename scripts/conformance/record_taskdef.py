@@ -36,6 +36,7 @@ ARN = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db"
 PORT_80 = {"containerPort": 80, "hostPort": 80, "protocol": "tcp"}
 PORT_8080 = {"containerPort": 8080, "hostPort": 8080, "protocol": "tcp"}
 MOUNT = {"sourceVolume": "data", "containerPath": "/data", "readOnly": False}
+MOUNT_LOGS = {"sourceVolume": "logs", "containerPath": "/logs", "readOnly": False}
 MOUNT_RO = {"sourceVolume": "data", "containerPath": "/data", "readOnly": True}
 
 # Environment and secret lists are sorted by name: the Rust types hold them in a BTreeMap, so
@@ -137,6 +138,20 @@ PAIRS: list[tuple[dict[str, Any], dict[str, Any]]] = [
     (BASE, variant(lambda t: first(t).update(logConfiguration={"logDriver": "fluentd"}))),
     (BASE, variant(lambda t: first(t).pop("logConfiguration"))),
     (BASE, variant(change_everything)),
+    (BASE, variant(lambda t: first(t).update(mountPoints=[{**MOUNT, "containerPath": "/var/data"}]))),
+    (BASE, variant(lambda t: first(t).update(mountPoints=[{**MOUNT, "sourceVolume": "logs"}]))),
+    (variant(lambda t: first(t).pop("command")), variant(lambda t: first(t).update(command=[]))),
+    (variant(lambda t: first(t).update(command=[])), variant(lambda t: first(t).pop("command"))),
+    (variant(lambda t: first(t).pop("entryPoint")), variant(lambda t: first(t).update(entryPoint=[]))),
+    (variant(lambda t: first(t).update(entryPoint=[])), variant(lambda t: first(t).pop("entryPoint"))),
+    (
+        variant(lambda t: first(t).update(portMappings=[PORT_80, PORT_8080])),
+        variant(lambda t: first(t).update(portMappings=[PORT_8080, PORT_80])),
+    ),
+    (
+        variant(lambda t: first(t).update(mountPoints=[MOUNT, MOUNT_LOGS])),
+        variant(lambda t: first(t).update(mountPoints=[MOUNT_LOGS, MOUNT])),
+    ),
     (task_def(container("web"), container("worker")), task_def(container("web"))),
     (task_def(container("web")), task_def(container("web"), container("worker"))),
     (task_def(container("web")), task_def(container("worker"))),
