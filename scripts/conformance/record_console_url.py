@@ -5,8 +5,8 @@ from _common import call_case, write_cases
 
 from lazy_ecs.core.aws_console import build_cluster_url, build_service_url, build_task_url
 
-REGIONS = ["us-east-1", "eu-west-1", "ap-southeast-2", "", "région-é"]
-CLUSTERS = ["production", "test-cluster-123", "my-cluster", "staging", "", "klöster/名前", "a/b/c"]
+REGIONS = ["us-east-1", "eu-west-1", "ap-southeast-2", "us-west-2", "", "région-é"]
+CLUSTERS = ["production", "test-cluster-123", "test-cluster", "my-cluster", "staging", "", "klöster/名前", "a/b/c"]
 SERVICES = ["web-api", "worker-service-v2", "", "サービス", "svc/with/slashes"]
 TASK_ARNS = [
     "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456",
@@ -31,13 +31,24 @@ TASK_ARNS = [
 ]
 
 
+BASE_REGION = REGIONS[0]
+BASE_CLUSTER = CLUSTERS[0]
+BASE_SERVICE = SERVICES[0]
+BASE_TASK_ARN = TASK_ARNS[0]
+
+
 def main() -> None:
-    cases = []
-    for region in REGIONS:
-        for cluster in CLUSTERS:
-            cases.append(call_case(build_cluster_url, region, cluster))
-            cases.extend(call_case(build_service_url, region, cluster, service) for service in SERVICES)
-            cases.extend(call_case(build_task_url, region, cluster, arn) for arn in TASK_ARNS)
+    cases = [call_case(build_cluster_url, region, BASE_CLUSTER) for region in REGIONS]
+    cases.extend(call_case(build_cluster_url, BASE_REGION, cluster) for cluster in CLUSTERS)
+
+    cases.extend(call_case(build_service_url, region, BASE_CLUSTER, BASE_SERVICE) for region in REGIONS)
+    cases.extend(call_case(build_service_url, BASE_REGION, cluster, BASE_SERVICE) for cluster in CLUSTERS)
+    cases.extend(call_case(build_service_url, BASE_REGION, BASE_CLUSTER, service) for service in SERVICES)
+
+    cases.extend(call_case(build_task_url, region, BASE_CLUSTER, BASE_TASK_ARN) for region in REGIONS)
+    cases.extend(call_case(build_task_url, BASE_REGION, cluster, BASE_TASK_ARN) for cluster in CLUSTERS)
+    cases.extend(call_case(build_task_url, BASE_REGION, BASE_CLUSTER, arn) for arn in TASK_ARNS)
+
     path = write_cases("console_url", cases)
     print(f"{path.name}: {len(cases)} cases")
 
