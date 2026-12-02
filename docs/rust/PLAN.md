@@ -45,6 +45,12 @@ About 23 unit PRs in total. Wave 0 is two units in sequence because the code in 
 
 ### Wave 1
 
+Wave 1 runs in three steps, because some units call functions another unit writes.
+
+1. C1, C2, C4, A1, A3, A4 start together. None of them needs another wave 1 unit.
+2. C3, C5, C6 and A2 start when C1 has merged. They use its ARN and time helpers.
+3. B1 starts when C1 and C2 have merged. The Cluster screen shows service health and reads the account id from an ARN.
+
 | Unit | Scope                                                                                                                                                                                                                                                                                                         | Python to read                                                                                                                                                            | Owns                                                                              |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | C1   | ARN helpers (name, task id, family, revision, account id), time formatting                                                                                                                                                                                                                                    | `core/utils.py`, `core/context.py`, `tests/test_core_utils.py`, `tests/test_utils.py`                                                                                     | `crates/lazy-ecs-core/src/{arn,time}.rs`, matching conformance files              |
