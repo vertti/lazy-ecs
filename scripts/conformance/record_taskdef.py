@@ -118,6 +118,13 @@ PAIRS: list[tuple[dict[str, Any], dict[str, Any]]] = [
     (BASE, variant(lambda t: first(t).pop("portMappings"))),
     (BASE, variant(lambda t: first(t).update(portMappings=[{"containerPort": 80}]))),
     (BASE, variant(lambda t: first(t).update(portMappings=[PORT_8080, PORT_80]))),
+    (BASE, variant(lambda t: first(t).update(portMappings=[{**PORT_80, "name": "http"}]))),
+    (BASE, variant(lambda t: first(t).update(portMappings=[{**PORT_80, "appProtocol": "http2"}]))),
+    (BASE, variant(lambda t: first(t).update(portMappings=[{**PORT_80, "containerPortRange": "80-90"}]))),
+    (
+        variant(lambda t: first(t).update(portMappings=[{"containerPortRange": "8000-8010", "protocol": "tcp"}])),
+        variant(lambda t: first(t).update(portMappings=[{"containerPortRange": "9000-9010", "protocol": "tcp"}])),
+    ),
     (BASE, variant(lambda t: first(t).update(command=["run", "--fast"]))),
     (BASE, variant(lambda t: first(t).update(command=[]))),
     (BASE, variant(lambda t: first(t).pop("command"))),

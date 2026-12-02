@@ -33,6 +33,9 @@ pub struct PortMapping {
     pub container_port: Option<i32>,
     pub host_port: Option<i32>,
     pub protocol: Option<String>,
+    pub name: Option<String>,
+    pub app_protocol: Option<String>,
+    pub container_port_range: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

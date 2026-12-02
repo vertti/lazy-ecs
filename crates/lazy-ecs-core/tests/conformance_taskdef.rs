@@ -63,6 +63,9 @@ mod tests {
                     container_port: number(port, "containerPort"),
                     host_port: number(port, "hostPort"),
                     protocol: text(port, "protocol"),
+                    name: text(port, "name"),
+                    app_protocol: text(port, "appProtocol"),
+                    container_port_range: text(port, "containerPortRange"),
                 })
                 .collect(),
             mount_points: list(value, "mountPoints")
@@ -108,8 +111,15 @@ mod tests {
         if let Some(n) = port.host_port {
             map.insert("hostPort".to_owned(), json!(n));
         }
-        if let Some(protocol) = &port.protocol {
-            map.insert("protocol".to_owned(), json!(protocol));
+        for (key, value) in [
+            ("protocol", &port.protocol),
+            ("name", &port.name),
+            ("appProtocol", &port.app_protocol),
+            ("containerPortRange", &port.container_port_range),
+        ] {
+            if let Some(value) = value {
+                map.insert(key.to_owned(), json!(value));
+            }
         }
         Value::Object(map)
     }
