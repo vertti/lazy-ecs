@@ -242,7 +242,7 @@ pub struct ServiceMetrics { pub cpu: Vec<MetricPoint>, pub memory: Vec<MetricPoi
 pub struct AuthOptions { pub profile: Option<String>, pub region: Option<String> }
 ```
 
-`Timestamp` is `jiff::Timestamp`. Maps are `BTreeMap` so iteration order is fixed and output is stable. `LogTarget` is built by a core function from a container's log configuration, the task ARN and the region.
+`Timestamp` is `jiff::Timestamp`, re-exported from core together with `TimeZone` so the other crates do not depend on jiff directly. Maps are `BTreeMap` so iteration order is fixed and output is stable. `LogTarget` is built by a core function from a container's log configuration, the task ARN and the region.
 
 ## AWS layer API
 
@@ -268,12 +268,14 @@ impl Aws {
     pub async fn stop_task(&self, cluster: &str, task_arn: &str, reason: &str) -> Result<(), AwsError>;
 
     pub async fn recent_logs(&self, target: &LogTarget, filter: Option<&str>, limit: usize) -> Result<Vec<LogEvent>, AwsError>;
-    pub fn live_tail(&self, target: &LogTarget, filter: Option<&str>) -> impl Stream<Item = Result<Vec<LogEvent>, AwsError>>;
+    pub fn live_tail(&self, target: LogTarget, filter: Option<String>) -> impl Stream<Item = Result<Vec<LogEvent>, AwsError>> + Send + 'static;
     pub async fn log_groups(&self, prefix: &str) -> Result<Vec<String>, AwsError>;
 }
 ```
 
-`AwsError` carries the operation name, a kind (`Credentials`, `ExpiredToken`, `AccessDenied`, `NotFound`, `Throttled`, `Network`, `Service`) and a message in the `Code: message` form Python shows today. Screens branch on the kind and print the message.
+`Aws` is `Clone` (the SDK clients are reference-counted), so the runtime clones it into each spawned task. The live tail stream owns everything it needs, because the runtime moves it into a task that outlives the call.
+
+`AwsError` carries the operation name, a kind (`Credentials`, `ExpiredToken`, `AccessDenied`, `NotFound`, `Throttled`, `Network`, `Service`) and a message in the `Code: message` form Python shows today. Screens branch on the kind and print the message. The type and its kind enum are defined in `lazy-ecs-core`, because screens have to match on them and may not name the AWS crate. `lazy-ecs-aws` re-exports them and owns the one function that builds an `AwsError` from an SDK error.
 
 Batch limits live here and nowhere else: `describe_services` takes 10 names, `describe_tasks` takes 100 ARNs. Batches run concurrently. Lists use the SDK paginators. Retries stay at the SDK standard mode with 3 attempts.
 
