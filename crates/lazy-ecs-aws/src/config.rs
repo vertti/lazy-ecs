@@ -1,7 +1,143 @@
-use aws_config::{BehaviorVersion, Region};
+use aws_config::profile::ProfileFileCredentialsProvider;
+use aws_config::retry::RetryConfig;
+use aws_config::{BehaviorVersion, Region, SdkConfig};
+use aws_credential_types::provider::ProvideCredentials as _;
+use aws_credential_types::provider::error::CredentialsError;
 use lazy_ecs_core::AuthOptions;
 
 use crate::error::{AwsError, AwsErrorKind};
+
+const MAX_ATTEMPTS: u32 = 3;
+const NO_REGION: &str =
+    "No AWS region is configured. Pass --region or set AWS_REGION or AWS_DEFAULT_REGION.";
+const NO_CREDENTIALS: &str = "No AWS credentials found. Make sure your AWS credentials are configured: pass --profile NAME, set AWS_PROFILE, or run under aws-vault.";
+const CREDENTIALS_FAILED: &str = "AWS credentials could not be loaded. Check the profile configuration, and sign in again if the profile uses SSO.";
+const CREDENTIALS_TIMED_OUT: &str =
+    "Loading AWS credentials timed out. Check the credential source of your profile.";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EnvSnapshot {
+    pub(crate) default_profile: Option<String>,
+    pub(crate) profile: Option<String>,
+    pub(crate) region: Option<String>,
+    pub(crate) default_region: Option<String>,
+    pub(crate) vault: Option<String>,
+}
+
+impl EnvSnapshot {
+    fn capture() -> Self {
+        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        Self {
+            default_profile: var("AWS_DEFAULT_PROFILE"),
+            profile: var("AWS_PROFILE"),
+            region: var("AWS_REGION"),
+            default_region: var("AWS_DEFAULT_REGION"),
+            vault: var("AWS_VAULT"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ProfileSelection {
+    Explicit(String),
+    FromEnv(String),
+    Default,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RegionSource {
+    Flag,
+    AwsRegion,
+    AwsDefaultRegion,
+    SdkChain,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Resolution {
+    pub(crate) profile: ProfileSelection,
+    pub(crate) region: Option<String>,
+    pub(crate) region_source: RegionSource,
+    pub(crate) profile_label: String,
+}
+
+fn non_empty(value: Option<&String>) -> Option<&String> {
+    value.filter(|value| !value.is_empty())
+}
+
+pub(crate) fn resolve(auth: &AuthOptions, env: &EnvSnapshot) -> Resolution {
+    let profile = match (
+        non_empty(auth.profile.as_ref()),
+        env.default_profile.as_ref().or(env.profile.as_ref()),
+    ) {
+        (Some(name), _) => ProfileSelection::Explicit(name.clone()),
+        (None, Some(name)) => ProfileSelection::FromEnv(name.clone()),
+        (None, None) => ProfileSelection::Default,
+    };
+    let (region, region_source) = match (
+        non_empty(auth.region.as_ref()),
+        env.region.as_ref(),
+        env.default_region.as_ref(),
+    ) {
+        (Some(region), _, _) => (Some(region.clone()), RegionSource::Flag),
+        (None, Some(region), _) => (Some(region.clone()), RegionSource::AwsRegion),
+        (None, None, Some(region)) => (Some(region.clone()), RegionSource::AwsDefaultRegion),
+        (None, None, None) => (None, RegionSource::SdkChain),
+    };
+    let profile_label = match &profile {
+        ProfileSelection::Explicit(name) => name.clone(),
+        ProfileSelection::FromEnv(name) => env.vault.clone().unwrap_or_else(|| name.clone()),
+        ProfileSelection::Default => env.vault.clone().unwrap_or_else(|| "default".to_owned()),
+    };
+    Resolution {
+        profile,
+        region,
+        region_source,
+        profile_label,
+    }
+}
+
+fn credentials_error(err: &CredentialsError) -> AwsError {
+    let message = match err {
+        CredentialsError::CredentialsNotLoaded(_) => NO_CREDENTIALS,
+        CredentialsError::ProviderTimedOut(_) => CREDENTIALS_TIMED_OUT,
+        _ => CREDENTIALS_FAILED,
+    };
+    AwsError::new("Connect", AwsErrorKind::Credentials, message)
+}
+
+async fn load_config(resolution: &Resolution) -> SdkConfig {
+    let mut loader = aws_config::defaults(BehaviorVersion::latest())
+        .retry_config(RetryConfig::standard().with_max_attempts(MAX_ATTEMPTS));
+    match &resolution.profile {
+        ProfileSelection::Explicit(name) => {
+            let provider = ProfileFileCredentialsProvider::builder()
+                .profile_name(name)
+                .build();
+            loader = loader.profile_name(name).credentials_provider(provider);
+        }
+        ProfileSelection::FromEnv(name) => loader = loader.profile_name(name),
+        ProfileSelection::Default => {}
+    }
+    if let Some(region) = &resolution.region {
+        loader = loader.region(Region::new(region.clone()));
+    }
+    loader.load().await
+}
+
+async fn check_credentials(config: &SdkConfig) -> Result<(), AwsError> {
+    let Some(provider) = config.credentials_provider() else {
+        return Err(AwsError::new(
+            "Connect",
+            AwsErrorKind::Credentials,
+            NO_CREDENTIALS,
+        ));
+    };
+    provider
+        .provide_credentials()
+        .await
+        .map(drop)
+        .map_err(|err| credentials_error(&err))
+}
 
 #[derive(Clone, Debug)]
 #[expect(dead_code, reason = "clients are unused until units A2, A3 and A4")]
@@ -16,28 +152,21 @@ pub struct Aws {
 impl Aws {
     /// # Errors
     ///
-    /// Returns a `Credentials` error when no region can be resolved.
+    /// Returns a `Credentials` error when no region can be resolved or the credentials cannot be
+    /// loaded.
     pub async fn connect(auth: &AuthOptions) -> Result<Self, AwsError> {
-        let mut loader = aws_config::defaults(BehaviorVersion::latest());
-        if let Some(profile) = &auth.profile {
-            loader = loader.profile_name(profile);
-        }
-        if let Some(region) = &auth.region {
-            loader = loader.region(Region::new(region.clone()));
-        }
-        let config = loader.load().await;
-        let region = config.region().map(ToString::to_string).ok_or_else(|| {
-            AwsError::new(
-                "Connect",
-                AwsErrorKind::Credentials,
-                "No AWS region is configured. Pass --region or set AWS_REGION.",
-            )
-        })?;
+        let resolution = resolve(auth, &EnvSnapshot::capture());
+        let config = load_config(&resolution).await;
+        let region = config
+            .region()
+            .map(ToString::to_string)
+            .ok_or_else(|| AwsError::new("Connect", AwsErrorKind::Credentials, NO_REGION))?;
+        check_credentials(&config).await?;
         Ok(Self {
             ecs: aws_sdk_ecs::Client::new(&config),
             logs: aws_sdk_cloudwatchlogs::Client::new(&config),
             metrics: aws_sdk_cloudwatch::Client::new(&config),
-            profile_label: auth.profile.clone().unwrap_or_else(|| "default".to_owned()),
+            profile_label: resolution.profile_label,
             region,
         })
     }
@@ -50,5 +179,160 @@ impl Aws {
     #[must_use]
     pub fn region(&self) -> &str {
         &self.region
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn auth(profile: Option<&str>, region: Option<&str>) -> AuthOptions {
+        AuthOptions {
+            profile: profile.map(str::to_owned),
+            region: region.map(str::to_owned),
+        }
+    }
+
+    fn text(value: &str) -> String {
+        value.to_owned()
+    }
+
+    #[test]
+    fn explicit_profile_beats_every_environment_variable() {
+        let env = EnvSnapshot {
+            default_profile: Some(text("from-default")),
+            profile: Some(text("from-profile")),
+            vault: Some(text("vault")),
+            ..EnvSnapshot::default()
+        };
+        let resolution = resolve(&auth(Some("flag"), None), &env);
+        assert_eq!(
+            resolution.profile,
+            ProfileSelection::Explicit("flag".into())
+        );
+        assert_eq!(resolution.profile_label, "flag");
+    }
+
+    #[test]
+    fn default_profile_beats_profile() {
+        let env = EnvSnapshot {
+            default_profile: Some(text("from-default")),
+            profile: Some(text("from-profile")),
+            ..EnvSnapshot::default()
+        };
+        let resolution = resolve(&auth(None, None), &env);
+        assert_eq!(
+            resolution.profile,
+            ProfileSelection::FromEnv("from-default".into())
+        );
+        assert_eq!(resolution.profile_label, "from-default");
+    }
+
+    #[test]
+    fn profile_is_used_when_default_profile_is_unset() {
+        let env = EnvSnapshot {
+            profile: Some(text("from-profile")),
+            ..EnvSnapshot::default()
+        };
+        let resolution = resolve(&auth(None, None), &env);
+        assert_eq!(
+            resolution.profile,
+            ProfileSelection::FromEnv("from-profile".into())
+        );
+    }
+
+    #[test]
+    fn no_profile_means_default() {
+        let resolution = resolve(&auth(None, None), &EnvSnapshot::default());
+        assert_eq!(resolution.profile, ProfileSelection::Default);
+        assert_eq!(resolution.profile_label, "default");
+    }
+
+    #[test]
+    fn empty_profile_flag_is_treated_as_unset() {
+        let resolution = resolve(&auth(Some(""), None), &EnvSnapshot::default());
+        assert_eq!(resolution.profile, ProfileSelection::Default);
+    }
+
+    #[test]
+    fn vault_names_the_header_when_no_profile_is_given() {
+        let env = EnvSnapshot {
+            vault: Some(text("prod")),
+            ..EnvSnapshot::default()
+        };
+        assert_eq!(resolve(&auth(None, None), &env).profile_label, "prod");
+    }
+
+    #[test]
+    fn region_follows_flag_then_region_then_default_region_then_sdk_chain() {
+        let env = EnvSnapshot {
+            region: Some(text("eu-west-1")),
+            default_region: Some(text("us-east-2")),
+            ..EnvSnapshot::default()
+        };
+        let cases = [
+            (
+                auth(None, Some("ap-south-1")),
+                env.clone(),
+                Some(text("ap-south-1")),
+                RegionSource::Flag,
+            ),
+            (
+                auth(None, None),
+                env,
+                Some(text("eu-west-1")),
+                RegionSource::AwsRegion,
+            ),
+            (
+                auth(None, None),
+                EnvSnapshot {
+                    default_region: Some(text("us-east-2")),
+                    ..EnvSnapshot::default()
+                },
+                Some(text("us-east-2")),
+                RegionSource::AwsDefaultRegion,
+            ),
+            (
+                auth(None, None),
+                EnvSnapshot::default(),
+                None,
+                RegionSource::SdkChain,
+            ),
+        ];
+        for (auth, env, region, source) in cases {
+            let resolution = resolve(&auth, &env);
+            assert_eq!(resolution.region, region, "{auth:?} {env:?}");
+            assert_eq!(resolution.region_source, source, "{auth:?} {env:?}");
+        }
+    }
+
+    #[test]
+    fn credential_errors_map_to_fixed_messages_of_kind_credentials() {
+        let cases = [
+            (CredentialsError::not_loaded_no_source(), NO_CREDENTIALS),
+            (
+                CredentialsError::provider_timed_out(Duration::from_secs(1)),
+                CREDENTIALS_TIMED_OUT,
+            ),
+            (
+                CredentialsError::provider_error("secret-value"),
+                CREDENTIALS_FAILED,
+            ),
+            (
+                CredentialsError::invalid_configuration("secret-value"),
+                CREDENTIALS_FAILED,
+            ),
+            (
+                CredentialsError::unhandled("secret-value"),
+                CREDENTIALS_FAILED,
+            ),
+        ];
+        for (err, message) in cases {
+            let mapped = credentials_error(&err);
+            assert_eq!(mapped.kind, AwsErrorKind::Credentials, "{err:?}");
+            assert_eq!(mapped.message, message, "{err:?}");
+        }
     }
 }
