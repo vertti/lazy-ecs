@@ -14,6 +14,7 @@ rust-version = "1.100"
 [workspace.dependencies]
 anyhow = "1"
 aws-config = { version = "1.13", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio", "credentials-process", "sso"] }
+aws-credential-types = "1.3"
 aws-sdk-cloudwatch = { version = "1.146", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-cloudwatchlogs = { version = "1.167", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-ecs = { version = "1.162", default-features = false, features = ["default-https-client", "rt-tokio"] }
@@ -54,6 +55,8 @@ nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
 # The AWS SDK pins duplicates we cannot remove: block-buffer, cpufeatures, crypto-common, digest, http, syn, windows-sys.
 multiple_crate_versions = "allow"
+# Contradicts unreachable_pub: every item in a binary crate submodule is flagged either way.
+redundant_pub_crate = "allow"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

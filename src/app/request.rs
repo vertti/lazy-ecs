@@ -80,6 +80,12 @@ pub(crate) enum Response {
     StopTask(Result<(), AwsError>),
     RecentLogs(Result<Vec<LogEvent>, AwsError>),
     LogGroups(Result<Vec<String>, AwsError>),
-    LogTail(Vec<LogEvent>),
-    LogTailEnded(Option<String>),
+    LogTail {
+        generation: u64,
+        events: Vec<LogEvent>,
+    },
+    LogTailEnded {
+        generation: u64,
+        error: Option<String>,
+    },
 }

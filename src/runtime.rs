@@ -1,8 +1,3 @@
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "unreachable_pub rejects plain pub in a binary crate, so pub(crate) is the only visibility"
-)]
-
 use std::collections::BTreeMap;
 use std::io;
 use std::pin::pin;
@@ -11,7 +6,6 @@ use std::time::Duration;
 use crossterm::event::{Event, EventStream, KeyEventKind};
 use futures_util::{Stream, StreamExt as _};
 use lazy_ecs_aws::{Aws, AwsError};
-use lazy_ecs_core::container::LogTarget;
 use lazy_ecs_core::logs::LogEvent;
 use ratatui::DefaultTerminal;
 use tokio::runtime::Builder;
@@ -92,16 +86,14 @@ fn msg_from_event(event: &Event) -> Option<Msg> {
 
 struct Tasks {
     aws: Aws,
-    sender: UnboundedSender<Msg>,
-    tails: BTreeMap<ScreenId, AbortHandle>,
+    tails: Tails,
 }
 
 impl Tasks {
     const fn new(aws: Aws, sender: UnboundedSender<Msg>) -> Self {
         Self {
             aws,
-            sender,
-            tails: BTreeMap::new(),
+            tails: Tails::new(sender),
         }
     }
 
@@ -112,10 +104,14 @@ impl Tasks {
                 Effect::Aws { origin, request } => self.spawn_request(origin, request),
                 Effect::StartTail {
                     origin,
+                    generation,
                     target,
                     filter,
-                } => self.start_tail(origin, target, filter),
-                Effect::StopTail { origin } => self.stop_tail(origin),
+                } => {
+                    let stream = self.aws.live_tail(target, filter);
+                    self.tails.start(origin, generation, stream);
+                }
+                Effect::StopTail { origin } => self.tails.stop(origin),
                 Effect::OpenUrl(url) => drop(open::that_detached(url)),
                 Effect::Quit => quit = true,
             }
@@ -125,23 +121,42 @@ impl Tasks {
 
     fn spawn_request(&self, origin: ScreenId, request: Request) {
         let aws = self.aws.clone();
-        let sender = self.sender.clone();
+        let sender = self.tails.sender.clone();
         tokio::spawn(async move {
             let response = execute(&aws, request).await;
             drop(sender.send(Msg::Aws { origin, response }));
         });
     }
+}
 
-    fn start_tail(&mut self, origin: ScreenId, target: LogTarget, filter: Option<String>) {
-        let stream = self.aws.live_tail(target, filter);
-        let handle = tokio::spawn(forward_tail(stream, origin, self.sender.clone()));
-        if let Some(previous) = self.tails.insert(origin, handle.abort_handle()) {
+struct Tails {
+    sender: UnboundedSender<Msg>,
+    handles: BTreeMap<ScreenId, AbortHandle>,
+}
+
+impl Tails {
+    const fn new(sender: UnboundedSender<Msg>) -> Self {
+        Self {
+            sender,
+            handles: BTreeMap::new(),
+        }
+    }
+
+    fn start(
+        &mut self,
+        origin: ScreenId,
+        generation: u64,
+        stream: impl Stream<Item = Result<Vec<LogEvent>, AwsError>> + Send + 'static,
+    ) {
+        let task = forward_tail(stream, origin, generation, self.sender.clone());
+        let handle = tokio::spawn(task);
+        if let Some(previous) = self.handles.insert(origin, handle.abort_handle()) {
             previous.abort();
         }
     }
 
-    fn stop_tail(&mut self, origin: ScreenId) {
-        if let Some(handle) = self.tails.remove(&origin) {
+    fn stop(&mut self, origin: ScreenId) {
+        if let Some(handle) = self.handles.remove(&origin) {
             handle.abort();
         }
     }
@@ -150,25 +165,26 @@ impl Tasks {
 async fn forward_tail(
     stream: impl Stream<Item = Result<Vec<LogEvent>, AwsError>>,
     origin: ScreenId,
+    generation: u64,
     sender: UnboundedSender<Msg>,
 ) {
     let mut stream = pin!(stream);
-    let mut ended = None;
+    let mut error = None;
     while let Some(item) = stream.next().await {
         match item {
             Ok(events) => {
-                let response = Response::LogTail(events);
+                let response = Response::LogTail { generation, events };
                 if sender.send(Msg::Aws { origin, response }).is_err() {
                     return;
                 }
             }
             Err(err) => {
-                ended = Some(err.to_string());
+                error = Some(err.to_string());
                 break;
             }
         }
     }
-    let response = Response::LogTailEnded(ended);
+    let response = Response::LogTailEnded { generation, error };
     drop(sender.send(Msg::Aws { origin, response }));
 }
 
@@ -213,5 +229,115 @@ async fn execute(aws: &Aws, request: Request) -> Response {
             limit,
         } => Response::RecentLogs(aws.recent_logs(&target, filter.as_deref(), limit).await),
         Request::LogGroups { prefix } => Response::LogGroups(aws.log_groups(&prefix).await),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::Poll;
+
+    use futures_util::stream;
+    use tokio::task::yield_now;
+
+    use super::*;
+
+    struct DropFlag(Arc<AtomicBool>);
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn silent_stream(
+        flag: &Arc<AtomicBool>,
+    ) -> impl Stream<Item = Result<Vec<LogEvent>, AwsError>> + Send + 'static {
+        let guard = DropFlag(Arc::clone(flag));
+        stream::poll_fn(move |_| {
+            let _held = &guard;
+            Poll::Pending
+        })
+    }
+
+    async fn settle() {
+        for _ in 0..3 {
+            yield_now().await;
+        }
+    }
+
+    fn tails() -> Tails {
+        Tails::new(mpsc::unbounded_channel().0)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn stopping_a_tail_drops_its_stream() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut tails = tails();
+        let origin = ScreenId::next();
+        tails.start(origin, 1, silent_stream(&flag));
+        settle().await;
+        assert!(!flag.load(Ordering::SeqCst));
+        tails.stop(origin);
+        settle().await;
+        assert!(flag.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn starting_a_second_tail_for_a_screen_drops_the_first() {
+        let first = Arc::new(AtomicBool::new(false));
+        let second = Arc::new(AtomicBool::new(false));
+        let mut tails = tails();
+        let origin = ScreenId::next();
+        tails.start(origin, 1, silent_stream(&first));
+        settle().await;
+        tails.start(origin, 2, silent_stream(&second));
+        settle().await;
+        assert!(first.load(Ordering::SeqCst));
+        assert!(!second.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn stopping_an_unknown_id_does_nothing() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut tails = tails();
+        let origin = ScreenId::next();
+        tails.start(origin, 1, silent_stream(&flag));
+        settle().await;
+        tails.stop(ScreenId::next());
+        settle().await;
+        assert!(!flag.load(Ordering::SeqCst));
+        assert_eq!(tails.handles.len(), 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn messages_carry_the_generation_of_their_tail() {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let mut tails = Tails::new(sender);
+        let origin = ScreenId::next();
+        tails.start(origin, 7, stream::iter([Ok(Vec::new())]));
+        let first = receiver.recv().await;
+        let second = receiver.recv().await;
+        assert_eq!(
+            first,
+            Some(Msg::Aws {
+                origin,
+                response: Response::LogTail {
+                    generation: 7,
+                    events: Vec::new()
+                }
+            })
+        );
+        assert_eq!(
+            second,
+            Some(Msg::Aws {
+                origin,
+                response: Response::LogTailEnded {
+                    generation: 7,
+                    error: None
+                }
+            })
+        );
     }
 }

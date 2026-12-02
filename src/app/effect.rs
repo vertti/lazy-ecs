@@ -11,6 +11,7 @@ pub(crate) enum Effect {
     },
     StartTail {
         origin: ScreenId,
+        generation: u64,
         target: LogTarget,
         filter: Option<String>,
     },

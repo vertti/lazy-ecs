@@ -188,7 +188,10 @@ mod tests {
     }
 
     fn response() -> Response {
-        Response::LogTailEnded(None)
+        Response::LogTailEnded {
+            generation: 0,
+            error: None,
+        }
     }
 
     fn ids(model: &Model) -> Vec<ScreenId> {
