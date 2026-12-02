@@ -62,8 +62,16 @@ fi
 '''
 
 [tasks.duplicates]
-run = "uvx --from jscpd==5.2.1 jscpd --config .jscpd.json --exit-code 1 src crates"
+run = "uvx --from jscpd==5.2.1 jscpd --config .jscpd.json --exit-code 1 --fail-on-empty src crates"
 description = "Reject duplicated Rust blocks"
+
+[tasks.conformance]
+description = "Regenerate the conformance cases from the Python functions"
+run = '''
+for script in scripts/conformance/record_*.py; do
+  uv run python "$script"
+done
+'''
 
 [tasks.coverage]
 run = "cargo llvm-cov nextest --workspace --locked --lcov --output-path target/lcov.info"

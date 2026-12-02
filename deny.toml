@@ -2,8 +2,7 @@
 yanked = "deny"
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0"]
-unused-allowed-license = "allow"
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "BlueOak-1.0.0"]
 
 [bans]
 multiple-versions = "warn"

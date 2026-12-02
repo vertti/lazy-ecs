@@ -15,12 +15,12 @@ description = "AWS access layer for lazy-ecs"
 workspace = true
 
 [dependencies]
-lazy-ecs-core.workspace = true
 aws-config.workspace = true
 aws-sdk-cloudwatch.workspace = true
 aws-sdk-cloudwatchlogs.workspace = true
 aws-sdk-ecs.workspace = true
 futures-util.workspace = true
+lazy-ecs-core.workspace = true
 
 [dev-dependencies]
 aws-sdk-ecs = { workspace = true, features = ["test-util"] }
