@@ -117,8 +117,11 @@ mod tests {
 
     #[test]
     fn an_expected_exception_differs_from_a_returned_value_of_the_same_text() {
-        let cases = [case(Err("ValueError".to_owned()))];
-        let failure = compare("m", &cases, |_| Ok(Value::String("ValueError".to_owned())));
+        let parsed = parse_case(r#"{"fn":"f","args":[],"err":"ValueError"}"#);
+        assert_eq!(parsed.expected, Err("ValueError".to_owned()));
+        let failure = compare("m", &[parsed], |_| {
+            Ok(Value::String("ValueError".to_owned()))
+        });
         assert!(failure.is_err_and(|text| text.starts_with("m: 1 compared, 1 differences")));
     }
 

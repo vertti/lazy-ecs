@@ -24,7 +24,12 @@ where
                 AwsErrorKind::Credentials,
                 "Could not load AWS credentials.",
             ),
-            _ => network(operation),
+            Some(connector) if connector.is_io() || connector.is_timeout() => network(operation),
+            _ => AwsError::new(
+                operation,
+                AwsErrorKind::Service,
+                "The request could not be sent.",
+            ),
         },
         _ => AwsError::new(operation, AwsErrorKind::Service, "The request failed."),
     }
@@ -219,16 +224,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_client_without_a_credentials_provider_gives_a_network_error() {
+    async fn a_client_without_a_credentials_provider_gives_a_service_error() {
         let client = client_with(None);
         let err = client.list_clusters().send().await.unwrap_err();
-        assert_eq!(from_sdk("ListClusters", err).kind, AwsErrorKind::Network);
+        let mapped = from_sdk("ListClusters", err);
+        assert_eq!(mapped.kind, AwsErrorKind::Service);
+        assert!(
+            !mapped.message.to_lowercase().contains("network"),
+            "{}",
+            mapped.message
+        );
     }
 
     #[test]
-    fn a_closed_connection_is_a_network_error() {
+    fn an_unclassified_dispatch_failure_is_a_service_error() {
         let err =
             ListError::dispatch_failure(ConnectorError::other("connection closed".into(), None));
-        assert_eq!(from_sdk("ListClusters", err).kind, AwsErrorKind::Network);
+        assert_eq!(from_sdk("ListClusters", err).kind, AwsErrorKind::Service);
     }
 }
