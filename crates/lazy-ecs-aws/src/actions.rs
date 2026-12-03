@@ -122,6 +122,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stop_forwards_a_caller_reason() {
+        let rule = mock!(aws_sdk_ecs::Client::stop_task)
+            .match_requests(|r| {
+                r.cluster() == Some("prod")
+                    && r.task() == Some("arn:aws:ecs:eu-west-1:1:task/prod/abc")
+                    && r.reason() == Some("Manual restart")
+            })
+            .then_output(|| StopTaskOutput::builder().build());
+        let client = mock_client!(aws_sdk_ecs, RuleMode::Sequential, &[&rule], no_retry);
+        stop(
+            &client,
+            "prod",
+            "arn:aws:ecs:eu-west-1:1:task/prod/abc",
+            "Manual restart",
+        )
+        .await
+        .unwrap();
+        assert_eq!(rule.num_calls(), 1);
+    }
+
+    #[tokio::test]
     async fn stop_maps_not_found() {
         let rule = mock!(aws_sdk_ecs::Client::stop_task).then_error(|| {
             StopTaskError::generic(

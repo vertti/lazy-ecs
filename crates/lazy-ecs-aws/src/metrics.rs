@@ -73,14 +73,15 @@ fn metric_request(
     let start_secs = now
         .as_second()
         .saturating_sub(i64::from(query.hours).saturating_mul(SECONDS_PER_HOUR));
+    let nanos = u32::try_from(now.subsec_nanosecond()).unwrap_or_default();
     client
         .get_metric_statistics()
         .namespace(NAMESPACE)
         .metric_name(metric)
         .dimensions(dimension("ClusterName", cluster))
         .dimensions(dimension("ServiceName", service))
-        .start_time(DateTime::from_secs(start_secs))
-        .end_time(DateTime::from_secs(now.as_second()))
+        .start_time(DateTime::from_secs_and_nanos(start_secs, nanos))
+        .end_time(DateTime::from_secs_and_nanos(now.as_second(), nanos))
         .period(PERIOD_SECONDS)
         .statistics(Statistic::Average)
         .statistics(Statistic::Maximum)
@@ -193,6 +194,73 @@ mod tests {
             input.get_start_time(),
             &Some(DateTime::from_secs(1_700_000_000 - 3 * 3600))
         );
+    }
+
+    #[test]
+    fn both_requests_carry_the_same_window_with_fractional_seconds() {
+        let client = mock_client!(aws_sdk_cloudwatch, RuleMode::Sequential, &[]);
+        let query = Query {
+            cluster: "prod",
+            service: "web",
+            hours: 3,
+            now: "2023-11-14T22:15:00.5Z".parse().unwrap(),
+        };
+        let start: Timestamp = "2023-11-14T19:15:00.5Z".parse().unwrap();
+        let end: Timestamp = "2023-11-14T22:15:00.5Z".parse().unwrap();
+        for metric in ["CPUUtilization", "MemoryUtilization"] {
+            let request = metric_request(&client, &query, metric);
+            let input = request.as_input();
+            let window = (
+                input.get_start_time().map(from_smithy),
+                input.get_end_time().map(from_smithy),
+            );
+            assert_eq!(window, (Some(start), Some(end)), "{metric}");
+        }
+    }
+
+    fn access_denied() -> GetMetricStatisticsError {
+        GetMetricStatisticsError::generic(
+            ErrorMetadata::builder()
+                .code("AccessDenied")
+                .message("no")
+                .build(),
+        )
+    }
+
+    #[tokio::test]
+    async fn memory_failure_after_cpu_success_is_an_error() {
+        let cpu = mock!(aws_sdk_cloudwatch::Client::get_metric_statistics)
+            .match_requests(|r| is_metric(r, "CPUUtilization"))
+            .then_output(|| output(vec![datapoint(100, Some(10.0))]));
+        let memory = mock!(aws_sdk_cloudwatch::Client::get_metric_statistics)
+            .match_requests(|r| is_metric(r, "MemoryUtilization"))
+            .then_error(access_denied);
+        let client = mock_client!(
+            aws_sdk_cloudwatch,
+            RuleMode::MatchAny,
+            &[&cpu, &memory],
+            |c| { c.retry_config(RetryConfig::disabled()) }
+        );
+        let err = fetch(&client, &query(1)).await.unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::AccessDenied);
+    }
+
+    #[tokio::test]
+    async fn cpu_failure_after_memory_success_is_an_error() {
+        let cpu = mock!(aws_sdk_cloudwatch::Client::get_metric_statistics)
+            .match_requests(|r| is_metric(r, "CPUUtilization"))
+            .then_error(access_denied);
+        let memory = mock!(aws_sdk_cloudwatch::Client::get_metric_statistics)
+            .match_requests(|r| is_metric(r, "MemoryUtilization"))
+            .then_output(|| output(vec![datapoint(100, Some(50.0))]));
+        let client = mock_client!(
+            aws_sdk_cloudwatch,
+            RuleMode::MatchAny,
+            &[&cpu, &memory],
+            |c| { c.retry_config(RetryConfig::disabled()) }
+        );
+        let err = fetch(&client, &query(1)).await.unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::AccessDenied);
     }
 
     #[tokio::test]
