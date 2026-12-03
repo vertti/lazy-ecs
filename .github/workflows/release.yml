@@ -59,11 +59,41 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin, runner: macos-latest, tier: 1, budget: 6000000, compat: "" }
-          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04, tier: 1, budget: 9000000, compat: "manylinux2014 musllinux_1_2" }
-          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, tier: 1, budget: 9000000, compat: "manylinux2014 musllinux_1_2" }
-          - { target: x86_64-apple-darwin, runner: macos-15-intel, tier: 2, budget: 9000000, compat: "" }
-          - { target: x86_64-pc-windows-msvc, runner: windows-latest, tier: 2, budget: 9000000, compat: "" }
+          - {
+              target: aarch64-apple-darwin,
+              runner: macos-latest,
+              tier: 1,
+              budget: 6000000,
+              compat: "",
+            }
+          - {
+              target: x86_64-unknown-linux-musl,
+              runner: ubuntu-24.04,
+              tier: 1,
+              budget: 9000000,
+              compat: "manylinux2014 musllinux_1_2",
+            }
+          - {
+              target: aarch64-unknown-linux-musl,
+              runner: ubuntu-24.04-arm,
+              tier: 1,
+              budget: 9000000,
+              compat: "manylinux2014 musllinux_1_2",
+            }
+          - {
+              target: x86_64-apple-darwin,
+              runner: macos-15-intel,
+              tier: 2,
+              budget: 9000000,
+              compat: "",
+            }
+          - {
+              target: x86_64-pc-windows-msvc,
+              runner: windows-latest,
+              tier: 2,
+              budget: 9000000,
+              compat: "",
+            }
     env:
       TARGET: ${{ matrix.target }}
       BUDGET: ${{ matrix.budget }}
