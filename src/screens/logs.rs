@@ -15,12 +15,12 @@ use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, Scre
 use crate::ui::chrome::hint;
 use crate::ui::input::Input;
 use crate::ui::load::{Load, draw_pending};
+use crate::ui::tabs::expand_tabs;
 use crate::ui::text_view::TextView;
 use crate::ui::theme;
 
 const RECENT_LIMIT: usize = 50;
 const VIEW_CAP: usize = 10_000;
-const TAB_STOP: usize = 8;
 const FILTER_EXAMPLES: [&str; 4] = [
     "  ERROR               - Include only ERROR messages",
     "  -healthcheck        - Exclude healthcheck messages",
@@ -298,22 +298,6 @@ fn strip_escapes(text: &str) -> String {
                 }
             }
             _ => {}
-        }
-    }
-    out
-}
-
-fn expand_tabs(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut column = 0_usize;
-    for c in line.chars() {
-        if c == '\t' {
-            let pad = TAB_STOP.saturating_sub(column.checked_rem(TAB_STOP).unwrap_or(0));
-            out.extend(std::iter::repeat_n(' ', pad));
-            column = column.saturating_add(pad);
-        } else {
-            out.push(c);
-            column = column.saturating_add(1);
         }
     }
     out
@@ -962,20 +946,6 @@ mod tests {
         ];
         for (input, expected) in cases {
             assert_eq!(strip_escapes(input), expected, "{input:?}");
-        }
-    }
-
-    #[test]
-    fn tabs_expand_to_eight_column_stops() {
-        let cases = [
-            ("a\tb", "a       b"),
-            ("\tx", "        x"),
-            ("12345678\tx", "12345678        x"),
-            ("ab\t\tc", "ab              c"),
-            ("é\tx", "é       x"),
-        ];
-        for (input, expected) in cases {
-            assert_eq!(expand_tabs(input), expected, "{input:?}");
         }
     }
 

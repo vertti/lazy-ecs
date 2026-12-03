@@ -9,6 +9,7 @@ pub(crate) mod input;
 pub(crate) mod list_page;
 pub(crate) mod load;
 pub(crate) mod menu;
+pub(crate) mod tabs;
 pub(crate) mod text_view;
 pub(crate) mod theme;
 
