@@ -53,19 +53,22 @@ Odd behaviour that you preserve goes under "Quirks kept" in the PR.
 
 ## Python behaviour that is easy to get wrong
 
-| Python                              | What it does                                                                  | In Rust                                                                       |
-| ----------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `s[:8]`                             | First 8 characters, or fewer, never fails                                     | `s.chars().take(8).collect()`. `&s[..8]` panics on short or multi-byte input. |
-| `s.rsplit("/", 1)[-1]`              | Whole string when there is no `/`                                             | `s.rsplit_once('/').map_or(s, \|(_, tail)\| tail)`                            |
-| `s.split(":")[-1]`                  | Whole string when there is no `:`                                             | `s.rsplit(':').next()`                                                        |
-| `if not x`                          | True for `None`, `""`, `0`, `[]`, `{}`                                        | Decide which of those the Python caller can pass, then match exactly those    |
-| `d.get(k, default)`                 | Default only when the key is missing; an explicit `None` comes back as `None` | Check how the code uses the value before collapsing both into `Option`        |
-| `dict` iteration                    | Insertion order                                                               | `Vec` of pairs to keep order, `BTreeMap` when Python sorts before output      |
-| `sorted(xs, key=...)`               | Stable, ascending                                                             | `sort_by` is stable; mirror tuple keys with a tuple                           |
-| `f"{x:5.1f}"`                       | Width 5, one decimal, right-aligned                                           | `format!("{x:5.1}")`                                                          |
-| `sum(xs) / len(xs)`                 | Guarded by `if xs` in the source                                              | Keep the guard                                                                |
-| `datetime.strftime` on boto3 values | Local time (see D06)                                                          | The time zone is passed in; never read it inside core                         |
-| `"x" in s`                          | Case-sensitive unless the source lowers first                                 | Check for `.lower()` in the source                                            |
+| Python                              | What it does                                                                                                                | In Rust                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `s[:8]`                             | First 8 characters, or fewer, never fails                                                                                   | `s.chars().take(8).collect()`. `&s[..8]` panics on short or multi-byte input. |
+| `s.rsplit("/", 1)[-1]`              | Whole string when there is no `/`                                                                                           | `s.rsplit_once('/').map_or(s, \|(_, tail)\| tail)`                            |
+| `s.split(":")[-1]`                  | Whole string when there is no `:`                                                                                           | `s.rsplit(':').next()`                                                        |
+| `if not x`                          | True for `None`, `""`, `0`, `[]`, `{}`                                                                                      | Decide which of those the Python caller can pass, then match exactly those    |
+| `d.get(k, default)`                 | Default only when the key is missing; an explicit `None` comes back as `None`                                               | Check how the code uses the value before collapsing both into `Option`        |
+| `dict` iteration                    | Insertion order                                                                                                             | `Vec` of pairs to keep order, `BTreeMap` when Python sorts before output      |
+| `sorted(xs, key=...)`               | Stable, ascending                                                                                                           | `sort_by` is stable; mirror tuple keys with a tuple                           |
+| `f"{x:5.1f}"`                       | Width 5, one decimal, right-aligned                                                                                         | `format!("{x:5.1}")`                                                          |
+| `sum(xs) / len(xs)`                 | Guarded by `if xs` in the source                                                                                            | Keep the guard                                                                |
+| `datetime.strftime` on boto3 values | Local time (see D06)                                                                                                        | The time zone is passed in; never read it inside core                         |
+| `"x" in s`                          | Case-sensitive unless the source lowers first                                                                               | Check for `.lower()` in the source                                            |
+| `s.strip()`                         | Removes Unicode whitespace and also U+001C to U+001F                                                                        | `trim()` keeps those four; trim them too when the source strips               |
+| `max(xs)`, `min(xs)`                | Keep the first value unless a later one is strictly greater or less, so a leading NaN stays and `+0.0` beats a later `-0.0` | Reduce with an explicit `>` or `<`; `f64::max` and `f64::min` drop NaN        |
+| `f"{x:.1f}"` on NaN                 | `nan`                                                                                                                       | `format!` prints `NaN`; `inf` matches                                         |
 
 ## Scope limits
 
