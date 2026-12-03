@@ -25,6 +25,7 @@ impl<V: Clone + PartialEq> ListPage<V> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn load(&self) -> &Load<()> {
         &self.load
     }

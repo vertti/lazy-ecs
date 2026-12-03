@@ -1,8 +1,3 @@
-#![expect(
-    dead_code,
-    reason = "variants, fields and trait methods are used by screens from wave 1 on"
-)]
-
 pub(crate) mod effect;
 pub(crate) mod model;
 pub(crate) mod msg;

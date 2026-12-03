@@ -1,8 +1,3 @@
-#![expect(
-    dead_code,
-    reason = "widgets and theme items are used by wave 2 screens"
-)]
-
 pub(crate) mod chrome;
 pub(crate) mod confirm;
 pub(crate) mod input;

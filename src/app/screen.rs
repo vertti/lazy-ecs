@@ -74,5 +74,4 @@ pub(crate) enum Nav {
     Stay,
     Push(Box<dyn Screen>),
     Pop,
-    Quit,
 }

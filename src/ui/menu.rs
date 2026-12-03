@@ -50,6 +50,7 @@ impl<V: Clone + PartialEq> Menu<V> {
         self.filtering
     }
 
+    #[cfg(test)]
     pub(crate) const fn item_count(&self) -> usize {
         self.items.len()
     }
