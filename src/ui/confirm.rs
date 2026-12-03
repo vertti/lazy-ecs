@@ -3,10 +3,12 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::theme;
 use crate::app::Context;
+
+const MAX_WIDTH: u16 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Answer {
@@ -20,6 +22,7 @@ pub(crate) struct Confirm {
     target: String,
     account: String,
     region: String,
+    note: Option<String>,
     focus: Answer,
 }
 
@@ -33,8 +36,14 @@ impl Confirm {
                 .clone()
                 .unwrap_or_else(|| "unknown".to_owned()),
             region: ctx.region.clone(),
+            note: None,
             focus: Answer::No,
         }
+    }
+
+    pub(crate) fn with_note(mut self, note: &str) -> Self {
+        self.note = Some(note.to_owned());
+        self
     }
 
     pub(crate) const fn on_key(&mut self, key: KeyEvent) -> Option<Answer> {
@@ -62,23 +71,38 @@ impl Confirm {
         Span::styled(label, style)
     }
 
-    pub(crate) fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
-        let popup = area.centered(Constraint::Max(60), Constraint::Max(8));
-        let lines = vec![
+    fn lines(&self) -> Vec<Line<'static>> {
+        let mut lines = vec![
             Line::styled(self.action.clone(), theme::HEADER),
             Line::from(format!("Target:  {}", self.target)),
             Line::from(format!("Account: {}", self.account)),
             Line::from(format!("Region:  {}", self.region)),
-            Line::default(),
-            Line::from(vec![
-                self.button(Answer::Yes, "[ Yes (y) ]"),
-                Span::raw("  "),
-                self.button(Answer::No, "[ No (n) ]"),
-            ]),
         ];
+        if let Some(note) = &self.note {
+            lines.push(Line::default());
+            lines.push(Line::from(note.clone()));
+        }
+        lines.push(Line::default());
+        lines.push(Line::from(vec![
+            self.button(Answer::Yes, "[ Yes (y) ]"),
+            Span::raw("  "),
+            self.button(Answer::No, "[ No (n) ]"),
+        ]));
+        lines
+    }
+
+    pub(crate) fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
+        let mut paragraph = Paragraph::new(self.lines());
+        if self.note.is_some() {
+            paragraph = paragraph.wrap(Wrap { trim: false });
+        }
+        let inner_width = area.width.min(MAX_WIDTH).saturating_sub(2);
+        let rows = paragraph.line_count(inner_width.max(1));
+        let height = u16::try_from(rows.saturating_add(2)).unwrap_or(u16::MAX);
+        let popup = area.centered(Constraint::Max(MAX_WIDTH), Constraint::Max(height));
         frame.render_widget(Clear, popup);
         let block = Block::bordered().title(" Confirm ");
-        frame.render_widget(Paragraph::new(lines).block(block), popup);
+        frame.render_widget(paragraph.block(block), popup);
     }
 }
 
@@ -141,6 +165,33 @@ mod tests {
         render_frame(width, height, |frame| {
             confirm().draw(frame, frame.area());
         })
+    }
+
+    const NOTE: &str = "ECS will start a replacement task to maintain the service's desired count.";
+
+    #[test]
+    fn a_note_is_wrapped_inside_the_popup_with_every_word_visible() {
+        let rendered = render_frame(80, 24, |frame| {
+            confirm().with_note(NOTE).draw(frame, frame.area());
+        });
+        let flat: String = rendered
+            .lines()
+            .map(|line| line.trim_matches(|c: char| c == '│' || c.is_whitespace()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        for word in NOTE.split_whitespace() {
+            assert!(flat.contains(word), "{word}: {rendered}");
+        }
+        insta::assert_snapshot!(rendered);
+    }
+
+    #[test]
+    fn a_note_renders_without_panicking_at_20x5_and_tiny() {
+        for (width, height) in [(20, 5), (1, 1), (0, 0)] {
+            render_frame(width, height, |frame| {
+                confirm().with_note(NOTE).draw(frame, frame.area());
+            });
+        }
     }
 
     #[test]

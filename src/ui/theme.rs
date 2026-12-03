@@ -50,6 +50,7 @@ pub(crate) const HEADER: Style = Style::new().add_modifier(Modifier::BOLD);
 pub(crate) const ERROR: Style = Tone::Failure.style();
 pub(crate) const STATUS: Style = Tone::Warning.style();
 pub(crate) const KEY_HINT: Style = Style::new().fg(Color::Cyan);
+pub(crate) const INFO: Style = Style::new().fg(Color::Blue);
 pub(crate) const CURSOR: Style = Style::new().add_modifier(Modifier::REVERSED);
 
 #[cfg(test)]
