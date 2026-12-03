@@ -106,6 +106,7 @@ readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 description = "A fast terminal UI for browsing and managing Amazon ECS"
+include = ["/src/**", "!/src/**/snapshots/**", "/LICENSE", "/README.md"]
 
 [lints]
 workspace = true

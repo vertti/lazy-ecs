@@ -89,8 +89,8 @@ jobs:
       - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
         with:
           install_args: "actionlint zizmor"
-      - run: actionlint .github/workflows/rust.yml
-      - run: zizmor .github/workflows/rust.yml
+      - run: actionlint .github/workflows/rust.yml .github/workflows/release.yml
+      - run: zizmor .github/workflows/rust.yml .github/workflows/release.yml
         env:
           GH_TOKEN: ${{ github.token }}
 
