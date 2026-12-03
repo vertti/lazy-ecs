@@ -1,6 +1,6 @@
 # lazy-ecs in Rust: target architecture
 
-Draft for review. Open decisions are listed in [PLAN.md](PLAN.md#open-decisions). Feature parity and every intended difference from the Python app are tracked in [PORTING.md](PORTING.md).
+The design of the Rust app. [PORTING.md](PORTING.md) tracks feature parity with the Python app (last release 0.9.0, tag `v0.9.0`) and every intended difference from it.
 
 ## What we are building
 
@@ -8,18 +8,18 @@ A single self-contained binary that does what Python lazy-ecs 0.9.0 does: browse
 
 ## Requirements
 
-| ID  | Requirement                                                                                                                                                                                                                                                                                                                       | How we check it                                                 |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| R1  | Release binary is 6 MB or less on macOS arm64 and 9 MB or less on Linux x86_64, where the same build comes out 1.5 times larger. Other targets get a budget when the release unit builds them. No bundled runtime, no aws-cli, no child processes except the OS URL opener and whatever `credential_process` the user configured. | `mise run size` in CI fails over budget                         |
-| R2  | `--version` and `--help` return in under 20 ms. The first frame is drawn before the first ECS response arrives. Credentials are loaded before that (see Startup check).                                                                                                                                                           | Binary test, manual timing                                      |
-| R3  | No AWS call and no blocking I/O on the render path. Independent AWS calls run concurrently. The process is idle (no timer wakeups) when nothing is loading or tailing.                                                                                                                                                            | Layering check, review                                          |
-| R4  | Credentials and region resolve as described below, including every aws-vault mode.                                                                                                                                                                                                                                                | Pure-function tests on the resolver, manual run under aws-vault |
-| R5  | `unsafe` is forbidden. We never read, log or print credential material. Secret values are never fetched, only their names and sources (same as Python).                                                                                                                                                                           | `unsafe_code = "forbid"`, review checklist                      |
-| R6  | Write actions need an explicit confirmation that names the cluster, service or task, and the account and region.                                                                                                                                                                                                                  | Snapshot tests                                                  |
-| R7  | The app writes nothing to disk and sends nothing anywhere except AWS endpoints.                                                                                                                                                                                                                                                   | Review, dependency list                                         |
-| R8  | Tier 1 targets are macOS arm64, Linux x86_64 and Linux aarch64 (musl, static). Tier 2 (built, not release-blocking) are macOS x86_64 and Windows x86_64.                                                                                                                                                                          | Release matrix                                                  |
-| R9  | Every Python feature is either ported or listed in PORTING.md with a justification.                                                                                                                                                                                                                                               | PORTING.md has no open rows at cutover                          |
-| R10 | Supply chain: `Cargo.lock` committed, `--locked` builds, cargo-deny (advisories, licenses, bans, sources), actions pinned by SHA, release artifacts with checksums and build provenance attestations.                                                                                                                             | CI jobs                                                         |
+| ID  | Requirement                                                                                                                                                                                                                                                         | How we check it                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| R1  | Release binary is 6 MB or less on macOS arm64, 9 MB on Linux x86_64, 7 MB on Linux arm64 and 7.2 MB on macOS x86_64 and Windows. No bundled runtime, no aws-cli, no child processes except the OS URL opener and whatever `credential_process` the user configured. | `mise run size` in CI and the release build fail over budget    |
+| R2  | `--version` and `--help` return in under 20 ms. The first frame is drawn before the first ECS response arrives. Credentials are loaded before that (see Startup check).                                                                                             | Binary test, manual timing                                      |
+| R3  | No AWS call and no blocking I/O on the render path. Independent AWS calls run concurrently. The process is idle (no timer wakeups) when nothing is loading or tailing.                                                                                              | Layering check, review                                          |
+| R4  | Credentials and region resolve as described below, including every aws-vault mode.                                                                                                                                                                                  | Pure-function tests on the resolver, manual run under aws-vault |
+| R5  | `unsafe` is forbidden. We never read, log or print credential material. Secret values are never fetched, only their names and sources (same as Python).                                                                                                             | `unsafe_code = "forbid"`, review checklist                      |
+| R6  | Write actions need an explicit confirmation that names the cluster, service or task, and the account and region.                                                                                                                                                    | Snapshot tests                                                  |
+| R7  | The app writes nothing to disk and sends nothing anywhere except AWS endpoints.                                                                                                                                                                                     | Review, dependency list                                         |
+| R8  | Tier 1 targets are macOS arm64, Linux x86_64 and Linux aarch64 (musl, static). Tier 2 (built, not release-blocking) are macOS x86_64 and Windows x86_64.                                                                                                            | Release matrix                                                  |
+| R9  | Every Python feature is either ported or listed in PORTING.md with a justification.                                                                                                                                                                                 | PORTING.md has no open rows at cutover                          |
+| R10 | Supply chain: `Cargo.lock` committed, `--locked` builds, cargo-deny (advisories, licenses, bans, sources), actions pinned by SHA, release artifacts with checksums and build provenance attestations.                                                               | CI jobs                                                         |
 
 ### Measured baseline
 
@@ -50,7 +50,7 @@ The resolver is a pure function from `(cli args, environment snapshot)` to a dec
 
 Rows 2 and 3 keep botocore's order (`AWS_DEFAULT_PROFILE` wins), which is what Python lazy-ecs users have today. The Rust SDK reads only `AWS_PROFILE`, so row 2 is our code. With rows 2 to 4 the SDK default chain applies: environment keys, shared config and credentials files, web identity, container credentials, IMDS.
 
-Profile types that must work: static keys, `role_arn` with `source_profile`, `credential_process`, `sso_session`, web identity. `aws-config` features `sso` and `credentials-process` are on. `credentials-login` (the `aws login` flow) is on if it costs less than 200 KB; wave 0 measures it.
+Profile types that must work: static keys, `role_arn` with `source_profile`, `credential_process`, `sso_session`, web identity. `aws-config` features `sso` and `credentials-process` are on. `credentials-login` (the `aws login` flow) is off. It adds 133,600 bytes, but with aws-config 1.13.4 it needs a pre-release `ecdsa` that the lock file does not resolve.
 
 ### Region
 
@@ -261,7 +261,7 @@ The types above cross the boundary between the AWS layer and the screens, and on
 
 ## AWS layer API
 
-These signatures are the contract between the AWS units and the screen units. Wave 0 lands them as stubs. `Request` and `Response` in `src/app` have one variant per method, and the runtime's executor is one `match` from `Request` to a call on `Aws`.
+These signatures are the contract between the AWS crate and the screens. `Request` and `Response` in `src/app` have one variant per method, and the runtime's executor is one `match` from `Request` to a call on `Aws`.
 
 ```rust
 impl Aws {
@@ -296,7 +296,7 @@ Batch limits live here and nowhere else: `describe_services` takes 10 names, `de
 
 ## Dependencies
 
-Versions are the latest on crates.io on 2026-12-02. Wave 0 pins them in `[workspace.dependencies]`.
+Versions were the latest on crates.io on 2026-12-02. `[workspace.dependencies]` pins them.
 
 | Crate                                                   | Version             | Notes                                                                                                                                                                             |
 | ------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -338,32 +338,30 @@ debug = false
 
 ## Lint and format policy
 
-The Python project selects every ruff rule and lists its exceptions with a reason each. The Rust workspace does the same.
+The Python project selected every ruff rule and listed its exceptions with a reason each. The Rust workspace does the same.
 
 - rustc: `unsafe_code = "forbid"`; `future_incompatible`, `nonstandard_style`, `rust_2018_idioms`, `unused` as groups; plus `unreachable_pub`, `unused_qualifications`, `unused_lifetimes`, `single_use_lifetimes`, `trivial_casts`, `trivial_numeric_casts`, `missing_debug_implementations`, `redundant_lifetimes`, `unnameable_types`.
 - clippy groups: `all`, `pedantic`, `nursery`, `cargo`.
 - clippy restriction lints, picked one by one (the group as a whole contradicts itself): `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `dbg_macro`, `print_stdout`, `print_stderr`, `use_debug`, `indexing_slicing`, `string_slice`, `arithmetic_side_effects`, `as_conversions`, `iter_over_hash_type`, `allow_attributes`, `allow_attributes_without_reason`, `mod_module_files`, `clone_on_ref_ptr`, `map_err_ignore`, `if_then_some_else_none`, `get_unwrap`, `exit`, `mem_forget`, `rest_pat_in_fully_bound_structs`, `same_name_method`, `tests_outside_test_module`, `unused_trait_names`, `unwrap_in_result`, `panic_in_result_fn`, `infinite_loop`, `let_underscore_must_use`, `string_add`, `try_err`, `verbose_file_reads`.
 - `clippy.toml`: `too-many-lines-threshold = 60`, `cognitive-complexity-threshold = 15`, `too-many-arguments-threshold = 5`, `max-fn-params-bools = 1`, `max-struct-bools = 2`, and the `allow-*-in-tests` switches for unwrap, expect, panic and indexing.
 - Suppression is `#[expect(lint, reason = "...")]` on the smallest item. `#[allow]` is itself denied.
-- Every lint that is switched off in `Cargo.toml` has a comment that says why, as `pyproject.toml` does today. Two are off: `clippy::multiple_crate_versions`, because the AWS SDK tree pins duplicates we cannot remove (cargo-deny still reports them), and `clippy::redundant_pub_crate`, because it contradicts `unreachable_pub` in a binary crate.
+- Every lint that is switched off in `Cargo.toml` has a comment that says why. Two are off: `clippy::multiple_crate_versions`, because the AWS SDK tree pins duplicates we cannot remove (cargo-deny still reports them), and `clippy::redundant_pub_crate`, because it contradicts `unreachable_pub` in a binary crate.
 
 Three of these catch bugs this app is prone to. `arithmetic_side_effects` catches `area.width - 2` on a terminal one column wide, the classic ratatui crash. `string_slice` catches the Rust version of Python's `task_id[:8]`, which panics on a multi-byte boundary. `print_stdout` and `print_stderr` catch stray output that would corrupt the screen.
 
-If a lint in this list was renamed or removed by 1.100, the wave 0 unit replaces it with its successor and says so in the PR.
-
-`rustfmt.toml` sets every stable option we have an opinion on: `edition`, `style_edition = "2024"`, `max_width = 100`, `use_field_init_shorthand`, `use_try_shorthand`, `newline_style = "Unix"`. `imports_granularity` and `group_imports` are still unstable in rustfmt 1.100, so they are an open decision. dprint keeps formatting Markdown, YAML, JSON and TOML.
+`rustfmt.toml` sets every stable option we have an opinion on: `edition`, `style_edition = "2024"`, `max_width = 100`, `use_field_init_shorthand`, `use_try_shorthand`, `newline_style = "Unix"`. `imports_granularity` and `group_imports` are still unstable in rustfmt 1.100, so they are not set. dprint keeps formatting Markdown, YAML, JSON and TOML.
 
 ## Testing
 
-| Layer           | Technique                                                                                                                                                                                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| core            | Unit tests ported from pytest, one named Rust test per Python test. Conformance replay: a Python script runs the original pure functions over a fixed input corpus and writes JSON lines; a Rust test replays them and reports "N compared, M differences". Mutation testing (`cargo mutants`) on the crate at the end of wave 1. |
-| aws             | SDK-to-core conversions as plain unit tests built from SDK builders. Operations (pagination, batching, error mapping) with `aws-smithy-mocks`. The auth resolver as a pure function. An optional job runs the read operations against a local moto server through `AWS_ENDPOINT_URL`.                                             |
-| screens and app | Feed `Msg` values, assert on state and returned effects. Render with `TestBackend` at 80x24 and at 20x5, snapshot with insta. The small size exists to catch layout arithmetic panics.                                                                                                                                            |
-| binary          | `--version`, `--help`, and the no-region and no-credentials messages, run with a scrubbed environment.                                                                                                                                                                                                                            |
-| manual          | The orchestrator drives the real binary in a herdr terminal against moto, then read-only against a real account. Write actions run only against moto.                                                                                                                                                                             |
+| Layer           | Technique                                                                                                                                                                                                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| core            | Unit tests ported from pytest, one named Rust test per Python test. Conformance replay: JSON lines files hold what the original Python functions returned for a fixed input corpus; a Rust test replays them and reports "N compared, M differences". Mutation testing (`cargo mutants`) ran on the crate during the rewrite. |
+| aws             | SDK-to-core conversions as plain unit tests built from SDK builders. Operations (pagination, batching, error mapping) with `aws-smithy-mocks`. The auth resolver as a pure function. `mise run integration` runs every public operation against a local moto server through `AWS_ENDPOINT_URL`.                               |
+| screens and app | Feed `Msg` values, assert on state and returned effects. Render with `TestBackend` at 80x24 and at 20x5, snapshot with insta. The small size exists to catch layout arithmetic panics.                                                                                                                                        |
+| binary          | `--version`, `--help`, and the no-region and no-credentials messages, run with a scrubbed environment.                                                                                                                                                                                                                        |
+| manual          | Drive the real binary in a terminal against a local moto server, as CLAUDE.md describes. Write actions run only against moto.                                                                                                                                                                                                 |
 
-The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. It outlives the Python code: after cutover the case files stay as a frozen record of what the original did.
+The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. The case files are a frozen record of what the Python app did. The scripts that recorded them went away with the Python code.
 
 ## Tooling and CI
 
@@ -377,12 +375,12 @@ The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. It ou
 | `mise run deny`        | `cargo deny --workspace --locked check`, `cargo shear`, `typos`                                      |
 | `mise run size`        | release build, fail over budget, print the size                                                      |
 | `mise run ci`          | all of the above                                                                                     |
-| `mise run conformance` | regenerate the case files from the Python functions                                                  |
+| `mise run integration` | the `lazy-ecs-aws` tests against a local moto server                                                 |
 | `mise run duplicates`  | jscpd with the umi-tools-rs settings                                                                 |
 | `mise run coverage`    | `cargo llvm-cov nextest --workspace --locked`, LCOV output for Codecov                               |
 
 hk runs format and typos checks before commit. Nothing slow goes in a hook.
 
-CI runs `mise run ci` on Linux and macOS, `cargo check` on Windows, actionlint and zizmor on the workflows, coverage through cargo-llvm-cov to Codecov, and while the Python code exists, a job that regenerates the conformance cases and fails if they differ from the committed files. Workflows use `permissions: contents: read`, a concurrency group and SHA-pinned actions.
+CI runs `mise run ci` on Linux and macOS, `cargo check` on Windows, the moto integration tests and the duplicates check on Linux, actionlint and zizmor on the workflows, and coverage through cargo-llvm-cov to Codecov. Workflows use `permissions: contents: read`, a concurrency group and SHA-pinned actions.
 
-Release is tag-triggered, modelled on umi-tools-rs: a test job gates a build matrix, each target uploads a tarball and a checksum, and a final job creates the GitHub release with provenance attestations. The Homebrew formula in `vertti/homebrew-lazy-ecs` switches from a Python virtualenv to the release tarballs. The Docker image becomes the static musl binary plus CA certificates on a scratch base. PyPI and crates.io are open decisions.
+Release is tag-triggered, modelled on umi-tools-rs. A test job gates a build matrix, each target uploads an archive and a checksum, and a release job creates the GitHub release with provenance attestations. Four jobs follow it. They publish the three crates to crates.io, binary wheels built with maturin to PyPI, a Docker image that holds the static musl binary and CA certificates on a scratch base, and the Homebrew formula in `vertti/homebrew-lazy-ecs`, which installs the release tarballs. A pull request that touches a release file runs the same workflow as a dry run and publishes nothing.

@@ -9,7 +9,7 @@ The lint configuration in `Cargo.toml` and `clippy.toml` is the specification. T
 
 ## Lints
 
-- Fix the code, never the configuration. `Cargo.toml` lint tables, `clippy.toml`, `rustfmt.toml` and `deny.toml` are off limits unless your brief says otherwise.
+- Fix the code, never the configuration. `Cargo.toml` lint tables, `clippy.toml`, `rustfmt.toml` and `deny.toml` are off limits unless the owner says otherwise.
 - `#[allow]` is denied. When a lint is wrong for one site, write `#[expect(clippy::name, reason = "...")]` on the smallest item that contains it, and list it in the PR.
 - No `#![...]` crate-level suppressions.
 - Run `mise run lint` before every commit. A clean `cargo build` proves nothing about clippy.
