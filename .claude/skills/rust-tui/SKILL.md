@@ -24,7 +24,7 @@ A screen is a state machine plus a draw function. It never does I/O. It asks for
 
 `is_busy()` returns true while the screen is loading or tailing. The runtime only ticks the loading indicator while some screen is busy.
 
-Hold loaded data in one enum so every state has a rendering.
+Hold loaded data in `ui::load::Load<T>` so every state has a rendering.
 
 ```rust
 enum Load<T> {
@@ -34,15 +34,35 @@ enum Load<T> {
 }
 ```
 
-Draw all three. An empty `Ready` list gets its own message, the one the Python app prints for that case.
+Draw all three. `load::draw_pending(frame, area, &load)` draws `Loading` and `Failed`; the screen draws `Ready`. An empty `Ready` list gets its own message, the one the Python app prints for that case.
+
+A screen that is one list uses `ui::list_page::ListPage<V>`. It owns the `Load` state and a `Menu<V>`, draws all three states, and turns `r` into `PageEvent::Reload`. `ClustersScreen` and `ClusterScreen` are built on it.
+
+## Outcome
+
+`on_key` and `on_response` return an `Outcome`. Build it with the constructors.
+
+| To                                                | Write                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Stay                                              | `Outcome::default()`                                                                  |
+| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))`                          |
+| Ask for I/O                                       | `Outcome::effects(vec![...])`                                                         |
+| Show one line above the footer until the next key | `Outcome::status(text)`                                                               |
+| Go back                                           | `Outcome { nav: Nav::Pop, ..Outcome::default() }`, with `use crate::app::screen::Nav` |
+
+`Effect::OpenUrl` sets the status line itself ("Opening <url>"), and a failure to open the browser replaces it. Do not add a status for it.
 
 ## Keys
 
-The app handles quit, back, help and Ctrl-C before the screen sees a key. Do not handle them again. While the screen has a text input focused, return `true` from `wants_text_input()` so that `q` and `b` reach the input.
+Ctrl-C always quits. The app handles `q`, `?`, Esc and `b` before the screen sees them, unless `wants_text_input()` returns true. Then every key except Ctrl-C reaches the screen. Return true while a filter or a confirm dialog is open, and only then. `ListPage::wants_text_input()` covers the filter.
 
-Every action on a screen is both a list entry and a shortcut key. The key appears in the entry's label and in `hints()`.
+`Menu` handles arrows, `j`, `k`, Home, End, PageUp, PageDown, Enter and `/`. `ListPage` handles `r`. Do not handle these again.
 
-Write actions (force deployment, stop task) open `ui::confirm`. The dialog names the target, the account and the region. It defaults to No.
+Reserved keys, never an action shortcut: `q` `b` `r` `j` `k` `/` `?`.
+
+Every action on a screen is both a list entry and a shortcut key. Pass it to `Menu::new` as an `Action { key, label, value }`. The menu lists it after the items, and its key works from any row. Add the key to `hints()` with `chrome::hint("o", "console")`.
+
+Write actions (force deployment, stop task) open `ui::confirm::Confirm`. The dialog names the target, the account and the region. It defaults to No. Send the request only on `Answer::Yes`, and test that no effect leaves the screen before it.
 
 ## Layout
 
@@ -53,9 +73,25 @@ Write actions (force deployment, stop task) open `ui::confirm`. The dialog names
 
 ## Shared widgets
 
-Use what `src/ui` has: `menu` (scrolling list with `/` filter), `text_view`, `table_view`, `confirm`, `input`, `chrome`, `theme`. If a screen needs something they lack, add it to the widget in your unit's files only if you own it; otherwise stop and report.
+Use what `src/ui` has.
 
-Colours and symbols come from `ui::theme`. No `Color::` literals in screens.
+| Module       | Item                                                                                                                                                                                          | Use                                                                                                                                                                                                                                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `menu`       | `Menu::new(empty_text, actions)`, `set_items(Vec<Item<V>>)`, `on_key -> Option<V>`, `draw`                                                                                                    | Scrolling list with `/` filter. `Item { label: Line<'static>, value: V }`.                                                                                                                                                                                                                                                                                 |
+| `list_page`  | `ListPage::new(menu)`, `start_loading`, `ready(items)`, `failed(message)`, `on_key -> Option<PageEvent<V>>`, `draw`                                                                           | A menu with loading and failed states. `PageEvent::{Chosen(V), Reload}`.                                                                                                                                                                                                                                                                                   |
+| `load`       | `Load<T>`, `draw_pending`                                                                                                                                                                     | Loading state for a screen that is not a list.                                                                                                                                                                                                                                                                                                             |
+| `text_view`  | `TextView::new(Vec<Line<'static>>)`, `TextView::tail(cap)`, `push(line)`, `clear()`, `is_following()`, `on_key -> bool`, `draw`                                                               | Scrolling text. Long lines wrap; nothing is cut. Scrolls by rows. A `tail` view keeps the newest `cap` lines and stays at the bottom until the user scrolls up. A line over 2,048 graphemes is stored as several lines. A `Line` does not break on `\n`, and ratatui drops control characters, tabs included, when it draws; split and replace them first. |
+| `table_view` | `TableView::new(header, widths, rows)`, `on_key -> bool`, `draw`                                                                                                                              | Scrolling table. A cell is cut at the column edge, so use it only for short values. Rows cannot be selected; use `Menu` when a row opens something.                                                                                                                                                                                                        |
+| `confirm`    | `Confirm::new(action, target, ctx)`, `.with_note(text)`, `on_key -> Option<Answer>`, `draw`                                                                                                   | Yes/No dialog for write actions. `Answer::{Yes, No}`. Long targets and notes wrap. While the dialog does not fit the area it asks for a larger terminal and refuses Yes.                                                                                                                                                                                   |
+| `input`      | `Input`, `text`, `clear`, `on_key -> bool`, `line(prompt)`                                                                                                                                    | One line of text entry.                                                                                                                                                                                                                                                                                                                                    |
+| `chrome`     | `hint(key, label)`                                                                                                                                                                            | Footer hints. The app draws the header, status line and footer; a screen draws only its own area.                                                                                                                                                                                                                                                          |
+| `theme`      | `Tone::{Healthy, Warning, Pending, Failure}` with `symbol()`, `style()`, `span()`; `health_tone(ServiceHealth)`; `SELECTED`, `DIM`, `HEADER`, `ERROR`, `STATUS`, `INFO`, `KEY_HINT`, `CURSOR` | Colours and symbols.                                                                                                                                                                                                                                                                                                                                       |
+
+If a screen needs something they lack, add it to the widget in your unit's files only if you own it; otherwise stop and report.
+
+Colours and symbols come from `ui::theme`. No `Color::` literals in screens. A status is never a colour alone. Pair the colour with a symbol or a word.
+
+Keep `Screen` methods in the trait's order. The duplicate check already ignores the one-line getters (`id`, `title`, `is_busy`, `wants_text_input`); do not reorder code to get under it.
 
 ## Tests
 
@@ -72,17 +108,17 @@ fn enter_on_a_service_pushes_the_service_screen() {
 }
 ```
 
-Snapshot tests render into `TestBackend` and compare with insta.
+Snapshot tests render through `ui::testing` and compare with insta.
 
 ```rust
 #[test]
 fn renders_loaded_services() {
-    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     let mut screen = loaded_cluster_screen();
-    terminal.draw(|frame| screen.draw(frame, frame.area(), &test_context())).unwrap();
-    insta::assert_snapshot!(terminal.backend());
+    insta::assert_snapshot!(render(&mut screen, 80, 24));
 }
 ```
+
+`render(&mut screen, width, height)` draws the screen alone, without the app's header and footer, and returns the text. `render_frame(width, height, |frame| ...)` does the same for a widget. `key(KeyCode::Enter)` builds a key event.
 
 Cover loading, failed, empty and loaded, and render once at 20 by 5 to prove the layout arithmetic holds. `test_context()` has a fixed region, account and time zone, and test data uses fixed timestamps, so snapshots are stable.
 

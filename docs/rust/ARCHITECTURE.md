@@ -170,7 +170,7 @@ Every level uses one pattern: a list of the child resources followed by the acti
 | Events, Metrics, History, Compare, Env, Secrets, Ports, Volumes | scrollable read-only views                                                          | the `show_*` and `display_*` printers          |
 | Logs                                                            | recent events, live tail, filter input                                              | `show_logs_live_tail`                          |
 
-Global keys: arrows or `j`/`k` to move, Enter to select, Esc or `b` to go back, `q` to quit, Ctrl-C to quit from anywhere, `/` to filter the current list, `r` to reload, `?` for help.
+Keys: Ctrl-C quits from anywhere. The app handles `q` to quit, Esc or `b` to go back and `?` for help, unless the top screen reports `wants_text_input()`. The `Menu` widget handles arrows or `j`/`k` to move, Enter to select and `/` to filter. `ListPage` handles `r` to reload.
 
 ## Domain types
 
@@ -298,19 +298,20 @@ Batch limits live here and nowhere else: `describe_services` takes 10 names, `de
 
 Versions are the latest on crates.io on 2026-12-02. Wave 0 pins them in `[workspace.dependencies]`.
 
-| Crate                                                   | Version             | Notes                                                                                                                                      |
-| ------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| aws-config                                              | 1.13                | `default-features = false`; `behavior-version-latest`, `default-https-client`, `rt-tokio`, `credentials-process`, `sso`                    |
-| aws-sdk-ecs, aws-sdk-cloudwatchlogs, aws-sdk-cloudwatch | 1.162, 1.167, 1.146 | `default-features = false`; `default-https-client`, `rt-tokio`. The default `rustls` feature is the legacy hyper 0.14 stack and stays off. |
-| tokio                                                   | 1.54                | `rt`, `macros`, `time`, `sync`                                                                                                             |
-| futures-util                                            | 0.3                 | stream adapters, `try_join_all`                                                                                                            |
-| ratatui                                                 | 0.30                | `default-features = false`; `crossterm`, `layout-cache`                                                                                    |
-| crossterm                                               | 0.29                | `event-stream`; must match the version ratatui re-exports                                                                                  |
-| clap                                                    | 4.6                 | derive, `env`                                                                                                                              |
-| jiff                                                    | 1.1                 | timestamps and local time                                                                                                                  |
-| thiserror, anyhow                                       | 2, 1                | thiserror in the library crates, anyhow in `main` only                                                                                     |
-| open                                                    | 5.4                 | opens the console URL without a shell                                                                                                      |
-| insta, aws-smithy-mocks, serde_json                     | dev                 | snapshots, SDK operation mocks, conformance case files                                                                                     |
+| Crate                                                   | Version             | Notes                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| aws-config                                              | 1.13                | `default-features = false`; `behavior-version-latest`, `default-https-client`, `rt-tokio`, `credentials-process`, `sso`                                                           |
+| aws-sdk-ecs, aws-sdk-cloudwatchlogs, aws-sdk-cloudwatch | 1.162, 1.167, 1.146 | `default-features = false`; `default-https-client`, `rt-tokio`. The default `rustls` feature is the legacy hyper 0.14 stack and stays off.                                        |
+| tokio                                                   | 1.54                | `rt`, `macros`, `time`, `sync`                                                                                                                                                    |
+| futures-util                                            | 0.3                 | stream adapters, `try_join_all`                                                                                                                                                   |
+| ratatui                                                 | 0.30                | `default-features = false`; `crossterm`, `layout-cache`, `unstable-rendered-line-info` (`Paragraph::line_count`, which the text view and the confirm dialog size themselves with) |
+| unicode-segmentation                                    | 1                   | already in the tree through ratatui; the text view splits very long lines on grapheme boundaries                                                                                  |
+| crossterm                                               | 0.29                | `event-stream`; must match the version ratatui re-exports                                                                                                                         |
+| clap                                                    | 4.6                 | derive, `env`                                                                                                                                                                     |
+| jiff                                                    | 1.1                 | timestamps and local time                                                                                                                                                         |
+| thiserror, anyhow                                       | 2, 1                | thiserror in the library crates, anyhow in `main` only                                                                                                                            |
+| open                                                    | 5.4                 | opens the console URL without a shell                                                                                                                                             |
+| insta, aws-smithy-mocks, serde_json                     | dev                 | snapshots, SDK operation mocks, conformance case files                                                                                                                            |
 
 TLS is rustls with aws-lc-rs and the operating system trust store (`rustls-native-certs`), which is the SDK default.
 

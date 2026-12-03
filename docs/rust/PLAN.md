@@ -91,7 +91,7 @@ CompareScreen::new(id, current: TaskDefinition)
 EnvScreen::new(id, container: ContainerDefinition)
 SecretsScreen::new(id, container: ContainerDefinition)
 PortsScreen::new(id, container: ContainerDefinition)
-VolumesScreen::new(id, container: ContainerDefinition, volumes: Vec<Volume>)
+VolumesScreen::new(id, container: ContainerDefinition, definition: TaskDefinition)
 LogsScreen::new(id, cluster: String, service: String, task_arn: String, container: ContainerDefinition)
 ```
 
@@ -224,13 +224,9 @@ Found during the rewrite and assigned to a later unit:
 - I2: `ci.yml` and `release.yml` call `jdx/mise-action` without `install_args`, so the Python jobs install every Rust tool once `mise.toml` reaches `main`.
 - I2: the `size` task reads `target/release/lazy-ecs` and ignores `CARGO_TARGET_DIR`.
 - A1: resolve credentials once in `connect`, so a missing or broken provider is a startup error with its own message.
-- B1: show the error from `open::that_detached` in the status line. The runtime drops it today.
-- B1: a shared snapshot helper for screens (render to text, replace the crate version, trim trailing spaces), then update the example in the rust-tui skill.
-- Orchestrator: the `dead_code` expectations on `Aws` (`config.rs`) and on `src/app.rs` turn unfulfilled when the last user of those items merges. Remove them on `rust` at that merge.
+- Orchestrator: the module-level `dead_code` expectations in `src/app.rs`, `src/ui.rs` and `src/screens.rs` turn unfulfilled when the last screen that uses those items merges. Remove them on `rust` at that merge, together with the `stub_screen!` macro once no stub is left.
 - Orchestrator: after every merge into `rust`, run `mise run ci` on `rust`. Units that pass alone can fail together.
-- Orchestrator: when A2 and A4 are both in `rust`, switch `metrics.rs` from its local `from_smithy` to `ecs_convert::timestamp`.
 - Orchestrator: a unit branch that was cut before another unit merged has two merge bases with `rust`, and GitHub reports a conflict that git does not have. Merge `origin/rust` into the branch, run `mise run ci`, push.
-- B1: refuse to start the UI when stdout is not a terminal (one line on stderr, exit code 1), with a process test. crossterm opens `/dev/tty` when stdin is not a terminal, so a process test that reaches the UI can hang on a developer machine.
 - I1: do not export `AWS_ENDPOINT_URL` to the whole test run. The profile-file provider's STS client reads the real environment, and A1's assume-role test would send its request there.
 - Wave 3: a task or container without `lastStatus` shows an empty status where Python shows `UNKNOWN`. ECS always sends the field. Check it on the real account and add the fallback in the screen if a blank ever shows.
 - S5: the task history and failure views show 12-character task ids, `extract_task_id(arn, 12)`.
