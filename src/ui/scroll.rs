@@ -23,25 +23,9 @@ impl Scroll {
 
     /// Clamps the offset to the content and remembers the viewport height as the page size.
     pub(crate) fn fit(&mut self, len: usize, height: usize) -> usize {
-        self.fit_to(len.saturating_sub(height), height)
-    }
-
-    pub(crate) fn fit_to(&mut self, max_offset: usize, page: usize) -> usize {
-        self.page = page;
-        self.offset = self.offset.min(max_offset);
+        self.page = height;
+        self.offset = self.offset.min(len.saturating_sub(height));
         self.offset
-    }
-
-    pub(crate) const fn offset(&self) -> usize {
-        self.offset
-    }
-
-    pub(crate) const fn jump_to_end(&mut self) {
-        self.offset = usize::MAX;
-    }
-
-    pub(crate) const fn shift_back(&mut self) {
-        self.offset = self.offset.saturating_sub(1);
     }
 }
 
@@ -91,20 +75,6 @@ mod tests {
         let mut scroll = fitted();
         scroll.on_key(key(KeyCode::End));
         assert_eq!(scroll.fit(3, 10), 0);
-    }
-
-    #[test]
-    fn fit_to_clamps_to_the_given_maximum_and_sets_the_page() {
-        let mut scroll = Scroll::default();
-        scroll.jump_to_end();
-        assert_eq!(scroll.fit_to(7, 3), 7);
-        scroll.on_key(key(KeyCode::PageUp));
-        assert_eq!(scroll.offset(), 4);
-        scroll.shift_back();
-        assert_eq!(scroll.offset(), 3);
-        scroll.on_key(key(KeyCode::Home));
-        scroll.shift_back();
-        assert_eq!(scroll.offset(), 0);
     }
 
     #[test]

@@ -92,10 +92,7 @@ impl Confirm {
     }
 
     pub(crate) fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
-        let mut paragraph = Paragraph::new(self.lines());
-        if self.note.is_some() {
-            paragraph = paragraph.wrap(Wrap { trim: false });
-        }
+        let paragraph = Paragraph::new(self.lines()).wrap(Wrap { trim: false });
         let inner_width = area.width.min(MAX_WIDTH).saturating_sub(2);
         let rows = paragraph.line_count(inner_width.max(1));
         let height = u16::try_from(rows.saturating_add(2)).unwrap_or(u16::MAX);
@@ -183,6 +180,19 @@ mod tests {
             assert!(flat.contains(word), "{word}: {rendered}");
         }
         insta::assert_snapshot!(rendered);
+    }
+
+    #[test]
+    fn a_long_target_is_wrapped_and_fully_visible() {
+        let words: Vec<String> = (0..16).map(|n| format!("word{n:02}")).collect();
+        let target = words.join(" ");
+        let rendered = render_frame(80, 24, |frame| {
+            Confirm::new("Stop task", &target, &test_context()).draw(frame, frame.area());
+        });
+        assert!(target.len() >= 80);
+        for word in &words {
+            assert!(rendered.contains(word.as_str()), "{word}: {rendered}");
+        }
     }
 
     #[test]
