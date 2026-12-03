@@ -1,0 +1,8 @@
+---
+source: src/screens/volumes.rs
+expression: "render(&mut ready(), 20, 5)"
+---
+Volu Contai Mode  Ho
+data /var/l RW    /m
+conf /etc/a RO    N/
+scra /tmp/s RW    N/

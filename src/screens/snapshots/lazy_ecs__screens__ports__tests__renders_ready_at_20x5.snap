@@ -1,0 +1,8 @@
+---
+source: src/screens/ports.rs
+expression: "render(&mut ready(), 20, 5)"
+---
+Container  Host
+80         8080
+53         dynamic
+N/A        9000

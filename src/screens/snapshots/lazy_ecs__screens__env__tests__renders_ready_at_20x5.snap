@@ -1,0 +1,9 @@
+---
+source: src/screens/env.rs
+expression: "render(&mut ready(), 20, 5)"
+---
+API_KEY=line one
+line two end
+DATABASE_URL=postgre
+s://db.internal:5432
+/app?sslmode=require

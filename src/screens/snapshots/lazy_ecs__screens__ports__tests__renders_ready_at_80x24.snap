@@ -1,0 +1,8 @@
+---
+source: src/screens/ports.rs
+expression: "render(&mut ready(), 80, 24)"
+---
+Container  Host     Protocol
+80         8080     tcp
+53         dynamic  udp
+N/A        9000     tcp
