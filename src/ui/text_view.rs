@@ -566,6 +566,17 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_fixed_view_does_not_make_it_follow() {
+        let mut view = numbered(20);
+        render(&mut view, 20, 3);
+        press(&mut view, KeyCode::Down);
+        view.clear();
+        assert!(!view.is_following());
+        pushed(&mut view, 1, 20);
+        assert_eq!(first_row(&render(&mut view, 20, 3)), "line 1");
+    }
+
+    #[test]
     fn wide_characters_wrap_and_show_every_character() {
         let text = "日本語のテキスト".repeat(3);
         let mut view = TextView::new(vec![Line::from(text.clone())]);
