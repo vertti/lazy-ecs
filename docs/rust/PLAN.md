@@ -89,7 +89,7 @@ metrics::screen(id, cluster: String, service: String) -> TextScreen
 HistoryScreen::new(id, cluster: String, service: String)
 CompareScreen::new(id, current: TaskDefinition)
 container::screen(id, view: ContainerView, container: &ContainerDefinition, definition: &TaskDefinition) -> TextScreen
-LogsScreen::new(id, cluster: String, service: String, task_arn: String, container: ContainerDefinition)
+LogsScreen::new(id, cluster: String, task_arn: String, container: ContainerDefinition)
 ```
 
 ### Wave 3
