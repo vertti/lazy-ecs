@@ -1,5 +1,5 @@
 ---
 source: src/screens/events.rs
-expression: "render(&mut screen, 80, 24)"
+expression: "render(&mut loaded(Vec::new()), 80, 24)"
 ---
 No events found for service 'web-api'

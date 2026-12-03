@@ -1,6 +1,6 @@
 ---
 source: src/screens/events.rs
-expression: "render(&mut screen, 80, 24)"
+expression: "render(&mut loaded(sample()), 80, 24)"
 ---
 Time         Type          Service               Message
 01/15 10:30  Deployment    web-api               has started a deployment

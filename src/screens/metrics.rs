@@ -1,13 +1,8 @@
 use lazy_ecs_core::metrics::{ServiceMetrics, format_metrics_display, metric_statistics};
-use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
-use ratatui::layout::Rect;
 use ratatui::text::Line;
 
-use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
-use crate::ui::chrome::hint;
-use crate::ui::load::{self, Load};
-use crate::ui::text_view::TextView;
+use super::text::{Lines, TextScreen};
+use crate::app::{Request, Response, ScreenId};
 use crate::ui::theme;
 
 const REASONS: [&str; 3] = [
@@ -16,37 +11,25 @@ const REASONS: [&str; 3] = [
     "  - The service was recently created",
 ];
 
-pub(crate) struct MetricsScreen {
-    id: ScreenId,
-    cluster: String,
-    service: String,
-    load: Load<TextView>,
+pub(crate) fn screen(id: ScreenId, cluster: String, service: String) -> TextScreen {
+    let request = Request::ServiceMetrics {
+        cluster,
+        service: service.clone(),
+        hours: 1,
+    };
+    TextScreen::loaded_by(
+        id,
+        "Metrics".to_owned(),
+        request,
+        move |response, _ctx| match response {
+            Response::ServiceMetrics(Ok(metrics)) => Some(Ok(metric_lines(&service, &metrics))),
+            Response::ServiceMetrics(Err(err)) => Some(Err(err.message)),
+            _ => None,
+        },
+    )
 }
 
-impl MetricsScreen {
-    pub(crate) const fn new(id: ScreenId, cluster: String, service: String) -> Self {
-        Self {
-            id,
-            cluster,
-            service,
-            load: Load::Loading,
-        }
-    }
-
-    fn request(&mut self) -> Vec<Effect> {
-        self.load = Load::Loading;
-        vec![Effect::Aws {
-            origin: self.id,
-            request: Request::ServiceMetrics {
-                cluster: self.cluster.clone(),
-                service: self.service.clone(),
-                hours: 1,
-            },
-        }]
-    }
-}
-
-fn metric_lines(service: &str, metrics: &ServiceMetrics) -> Vec<Line<'static>> {
+fn metric_lines(service: &str, metrics: &ServiceMetrics) -> Lines {
     let Some((cpu, memory)) =
         metric_statistics(&metrics.cpu).zip(metric_statistics(&metrics.memory))
     else {
@@ -72,59 +55,6 @@ fn metric_lines(service: &str, metrics: &ServiceMetrics) -> Vec<Line<'static>> {
     lines
 }
 
-impl Screen for MetricsScreen {
-    fn id(&self) -> ScreenId {
-        self.id
-    }
-
-    fn title(&self) -> String {
-        "Metrics".to_owned()
-    }
-
-    fn hints(&self) -> Vec<Hint> {
-        vec![hint("j/k", "scroll"), hint("r", "reload")]
-    }
-
-    fn is_busy(&self) -> bool {
-        self.load.is_loading()
-    }
-
-    fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
-        self.request()
-    }
-
-    fn on_key(&mut self, key: KeyEvent, _ctx: &Context) -> Outcome {
-        if self.load.is_loading() {
-            return Outcome::default();
-        }
-        if key.code == KeyCode::Char('r') {
-            return Outcome::effects(self.request());
-        }
-        if let Load::Ready(view) = &mut self.load {
-            view.on_key(key);
-        }
-        Outcome::default()
-    }
-
-    fn on_response(&mut self, response: Response, _ctx: &Context) -> Outcome {
-        match response {
-            Response::ServiceMetrics(Ok(metrics)) => {
-                self.load = Load::Ready(TextView::new(metric_lines(&self.service, &metrics)));
-            }
-            Response::ServiceMetrics(Err(err)) => self.load = Load::Failed(err.message),
-            _ => {}
-        }
-        Outcome::default()
-    }
-
-    fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
-        match &mut self.load {
-            Load::Ready(view) => view.draw(frame, area),
-            pending => load::draw_pending(frame, area, pending),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use lazy_ecs_core::error::{AwsError, AwsErrorKind};
@@ -132,8 +62,8 @@ mod tests {
     use lazy_ecs_core::time::Timestamp;
 
     use super::*;
-    use crate::app::screen::Nav;
-    use crate::ui::testing::{key, render, test_context};
+    use crate::app::{Effect, Screen as _};
+    use crate::ui::testing::{render, test_context};
 
     fn point(second: i64, average: f64, maximum: f64, minimum: f64) -> MetricPoint {
         MetricPoint {
@@ -151,34 +81,30 @@ mod tests {
         }
     }
 
-    fn fresh() -> MetricsScreen {
-        MetricsScreen::new(
+    fn none() -> ServiceMetrics {
+        ServiceMetrics {
+            cpu: Vec::new(),
+            memory: Vec::new(),
+        }
+    }
+
+    fn fresh() -> TextScreen {
+        screen(
             ScreenId::next(),
             "production".to_owned(),
             "web-api".to_owned(),
         )
     }
 
-    fn loaded(metrics: ServiceMetrics) -> MetricsScreen {
+    fn answered(response: Response) -> TextScreen {
         let mut screen = fresh();
         screen.on_enter(&test_context());
-        screen.on_response(Response::ServiceMetrics(Ok(metrics)), &test_context());
+        screen.on_response(response, &test_context());
         screen
     }
 
-    fn failed() -> MetricsScreen {
-        let mut screen = fresh();
-        let err = AwsError::new(
-            "GetMetricStatistics",
-            AwsErrorKind::AccessDenied,
-            "AccessDenied: not allowed",
-        );
-        screen.on_response(Response::ServiceMetrics(Err(err)), &test_context());
-        screen
-    }
-
-    fn press(screen: &mut MetricsScreen, code: KeyCode) -> Outcome {
-        screen.on_key(key(code), &test_context())
+    fn loaded(metrics: ServiceMetrics) -> TextScreen {
+        answered(Response::ServiceMetrics(Ok(metrics)))
     }
 
     fn texts(lines: &[Line<'static>]) -> Vec<String> {
@@ -199,7 +125,7 @@ mod tests {
                 }
             }]
         );
-        assert!(screen.is_busy());
+        assert_eq!(screen.title(), "Metrics");
     }
 
     #[test]
@@ -216,10 +142,6 @@ mod tests {
 
     #[test]
     fn either_series_empty_means_no_metrics() {
-        let none = ServiceMetrics {
-            cpu: Vec::new(),
-            memory: Vec::new(),
-        };
         let cpu_only = ServiceMetrics {
             memory: Vec::new(),
             ..metrics()
@@ -228,7 +150,7 @@ mod tests {
             cpu: Vec::new(),
             ..metrics()
         };
-        for case in [none, cpu_only, memory_only] {
+        for case in [none(), cpu_only, memory_only] {
             let lines = texts(&metric_lines("web-api", &case));
             assert_eq!(
                 lines.first().map(String::as_str),
@@ -239,91 +161,43 @@ mod tests {
     }
 
     #[test]
+    fn an_ok_response_renders_the_metrics() {
+        let mut screen = loaded(metrics());
+        assert!(!screen.is_busy());
+        assert!(render(&mut screen, 80, 3).starts_with("Metrics for service 'web-api'"));
+    }
+
+    #[test]
+    fn an_ok_response_without_datapoints_renders_the_empty_text() {
+        let mut screen = loaded(none());
+        assert!(render(&mut screen, 80, 6).contains("No metrics available for service 'web-api'"));
+    }
+
+    #[test]
     fn an_error_response_shows_the_aws_message() {
-        let mut screen = failed();
+        let err = AwsError::new(
+            "GetMetricStatistics",
+            AwsErrorKind::AccessDenied,
+            "AccessDenied: not allowed",
+        );
+        let mut screen = answered(Response::ServiceMetrics(Err(err)));
         assert!(render(&mut screen, 80, 3).starts_with("AccessDenied: not allowed"));
     }
 
     #[test]
-    fn r_reloads_from_ready_and_from_failed() {
-        for mut screen in [loaded(metrics()), failed()] {
-            let outcome = press(&mut screen, KeyCode::Char('r'));
-            assert!(matches!(
-                &outcome.effects[..],
-                [Effect::Aws {
-                    request: Request::ServiceMetrics { hours: 1, .. },
-                    ..
-                }]
-            ));
-            assert!(screen.is_busy());
-        }
-    }
-
-    #[test]
-    fn keys_do_nothing_while_loading() {
-        let mut screen = fresh();
-        for code in [KeyCode::Char('r'), KeyCode::Down, KeyCode::Enter] {
-            let outcome = press(&mut screen, code);
-            assert!(outcome.effects.is_empty(), "{code:?}");
-            assert!(matches!(outcome.nav, Nav::Stay), "{code:?}");
-        }
-    }
-
-    #[test]
-    fn other_keys_send_nothing() {
-        let mut screen = loaded(metrics());
-        for code in [KeyCode::Enter, KeyCode::Char('x'), KeyCode::Down] {
-            let outcome = press(&mut screen, code);
-            assert!(outcome.effects.is_empty(), "{code:?}");
-            assert!(matches!(outcome.nav, Nav::Stay), "{code:?}");
-        }
-    }
-
-    #[test]
     fn responses_for_other_requests_are_ignored() {
-        let mut screen = fresh();
-        screen.on_response(Response::Clusters(Ok(Vec::new())), &test_context());
+        let screen = answered(Response::Clusters(Ok(Vec::new())));
         assert!(screen.is_busy());
     }
 
     #[test]
-    fn loading_snapshots() {
-        let mut screen = fresh();
-        insta::assert_snapshot!("loading_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("loading_20x5", render(&mut screen, 20, 5));
-    }
-
-    #[test]
-    fn failed_snapshots() {
-        let mut screen = failed();
-        insta::assert_snapshot!("failed_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("failed_20x5", render(&mut screen, 20, 5));
-    }
-
-    #[test]
-    fn empty_snapshots() {
-        let mut screen = loaded(ServiceMetrics {
-            cpu: Vec::new(),
-            memory: Vec::new(),
-        });
-        insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!(
-            "empty_20x5",
-            render(
-                &mut loaded(ServiceMetrics {
-                    cpu: Vec::new(),
-                    memory: Vec::new()
-                }),
-                20,
-                5
-            )
-        );
+    fn empty_snapshot() {
+        insta::assert_snapshot!("empty_80x24", render(&mut loaded(none()), 80, 24));
     }
 
     #[test]
     fn ready_snapshots() {
-        let mut screen = loaded(metrics());
-        insta::assert_snapshot!("ready_80x24", render(&mut screen, 80, 24));
+        insta::assert_snapshot!("ready_80x24", render(&mut loaded(metrics()), 80, 24));
         insta::assert_snapshot!("ready_20x5", render(&mut loaded(metrics()), 20, 5));
     }
 }

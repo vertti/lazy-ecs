@@ -1,6 +1,6 @@
 ---
 source: src/screens/metrics.rs
-expression: "render(&mut screen, 80, 24)"
+expression: "render(&mut loaded(none()), 80, 24)"
 ---
 No metrics available for service 'web-api'
 This could mean:

@@ -2,17 +2,11 @@ use lazy_ecs_core::service::{
     EventCategory, Service, ServiceEvent, categorize_event, sort_events_newest_first,
 };
 use lazy_ecs_core::time::{TimeZone, format_short};
-use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
-use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
 
-use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
-use crate::ui::chrome::hint;
-use crate::ui::load::{self, Load};
-use crate::ui::text_view::TextView;
+use super::text::{Lines, TextScreen};
+use crate::app::{Request, Response, ScreenId};
 use crate::ui::theme;
 
 const SHOWN: usize = 20;
@@ -22,44 +16,37 @@ const SERVICE_WIDTH: usize = 20;
 const NAME_MAX: usize = 18;
 const NAME_TAIL: usize = 15;
 
-pub(crate) struct EventsScreen {
-    id: ScreenId,
-    cluster: String,
-    service: String,
-    load: Load<Option<TextView>>,
+pub(crate) fn screen(id: ScreenId, cluster: String, service: String) -> TextScreen {
+    let request = Request::Service {
+        cluster,
+        service: service.clone(),
+    };
+    TextScreen::loaded_by(
+        id,
+        "Events".to_owned(),
+        request,
+        move |response, ctx| match response {
+            Response::Service(Ok(found)) => Some(Ok(event_lines(found, &service, &ctx.time_zone))),
+            Response::Service(Err(err)) => Some(Err(err.message)),
+            _ => None,
+        },
+    )
 }
 
-impl EventsScreen {
-    pub(crate) const fn new(id: ScreenId, cluster: String, service: String) -> Self {
-        Self {
-            id,
-            cluster,
-            service,
-            load: Load::Loading,
-        }
+fn event_lines(found: Option<Service>, service: &str, time_zone: &TimeZone) -> Lines {
+    let mut events = found.map_or_else(Vec::new, |s| s.events);
+    if events.is_empty() {
+        return vec![Line::styled(
+            format!("No events found for service '{service}'"),
+            theme::INFO,
+        )];
     }
-
-    fn request(&mut self) -> Vec<Effect> {
-        self.load = Load::Loading;
-        vec![Effect::Aws {
-            origin: self.id,
-            request: Request::Service {
-                cluster: self.cluster.clone(),
-                service: self.service.clone(),
-            },
-        }]
-    }
-
-    fn ready(&mut self, service: Option<Service>, ctx: &Context) {
-        let mut events = service.map_or_else(Vec::new, |s| s.events);
-        sort_events_newest_first(&mut events);
-        let lines: Vec<Line<'static>> = events
-            .iter()
-            .take(SHOWN)
-            .map(|event| event_line(event, &ctx.time_zone))
-            .collect();
-        self.load = Load::Ready((!lines.is_empty()).then(|| TextView::new(lines)));
-    }
+    sort_events_newest_first(&mut events);
+    let rows = events
+        .iter()
+        .take(SHOWN)
+        .map(|event| event_line(event, time_zone));
+    std::iter::once(header_line()).chain(rows).collect()
 }
 
 fn columns(time: &str, kind: &str, service: &str) -> [String; 3] {
@@ -124,77 +111,14 @@ fn event_line(event: &ServiceEvent, time_zone: &TimeZone) -> Line<'static> {
     ])
 }
 
-impl Screen for EventsScreen {
-    fn id(&self) -> ScreenId {
-        self.id
-    }
-
-    fn title(&self) -> String {
-        "Events".to_owned()
-    }
-
-    fn hints(&self) -> Vec<Hint> {
-        vec![hint("j/k", "scroll"), hint("r", "reload")]
-    }
-
-    fn is_busy(&self) -> bool {
-        self.load.is_loading()
-    }
-
-    fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
-        self.request()
-    }
-
-    fn on_key(&mut self, key: KeyEvent, _ctx: &Context) -> Outcome {
-        if self.load.is_loading() {
-            return Outcome::default();
-        }
-        if key.code == KeyCode::Char('r') {
-            return Outcome::effects(self.request());
-        }
-        if let Load::Ready(Some(view)) = &mut self.load {
-            view.on_key(key);
-        }
-        Outcome::default()
-    }
-
-    fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome {
-        match response {
-            Response::Service(Ok(service)) => self.ready(service, ctx),
-            Response::Service(Err(err)) => self.load = Load::Failed(err.message),
-            _ => {}
-        }
-        Outcome::default()
-    }
-
-    fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
-        match &mut self.load {
-            Load::Ready(Some(view)) => {
-                let [header, body] =
-                    Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
-                frame.render_widget(Paragraph::new(header_line()), header);
-                view.draw(frame, body);
-            }
-            Load::Ready(None) => {
-                let text = format!("No events found for service '{}'", self.service);
-                frame.render_widget(
-                    Paragraph::new(Line::styled(text, theme::INFO)).wrap(Wrap { trim: false }),
-                    area,
-                );
-            }
-            pending => load::draw_pending(frame, area, pending),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use lazy_ecs_core::error::{AwsError, AwsErrorKind};
     use lazy_ecs_core::time::Timestamp;
 
     use super::*;
-    use crate::app::screen::Nav;
-    use crate::ui::testing::{key, render, test_context};
+    use crate::app::{Effect, Screen as _};
+    use crate::ui::testing::{render, test_context};
 
     fn event(id: &str, second: Option<i64>, message: &str) -> ServiceEvent {
         ServiceEvent {
@@ -241,45 +165,23 @@ mod tests {
         ]
     }
 
-    fn fresh() -> EventsScreen {
-        EventsScreen::new(
+    fn fresh() -> TextScreen {
+        screen(
             ScreenId::next(),
             "production".to_owned(),
             "web-api".to_owned(),
         )
     }
 
-    fn loaded(events: Vec<ServiceEvent>) -> EventsScreen {
+    fn answered(response: Response) -> TextScreen {
         let mut screen = fresh();
         screen.on_enter(&test_context());
-        screen.on_response(
-            Response::Service(Ok(Some(service(events)))),
-            &test_context(),
-        );
+        screen.on_response(response, &test_context());
         screen
     }
 
-    fn failed() -> EventsScreen {
-        let mut screen = fresh();
-        let err = AwsError::new(
-            "DescribeServices",
-            AwsErrorKind::NotFound,
-            "ClusterNotFoundException: Cluster not found.",
-        );
-        screen.on_response(Response::Service(Err(err)), &test_context());
-        screen
-    }
-
-    fn press(screen: &mut EventsScreen, code: KeyCode) -> Outcome {
-        screen.on_key(key(code), &test_context())
-    }
-
-    fn first_data_row(screen: &mut EventsScreen) -> String {
-        render(screen, 80, 24)
-            .lines()
-            .nth(1)
-            .unwrap_or_default()
-            .to_owned()
+    fn loaded(events: Vec<ServiceEvent>) -> TextScreen {
+        answered(Response::Service(Ok(Some(service(events)))))
     }
 
     #[test]
@@ -295,7 +197,78 @@ mod tests {
                 }
             }]
         );
+        assert_eq!(screen.title(), "Events");
+    }
+
+    #[test]
+    fn a_header_precedes_the_events_newest_first() {
+        let mut screen = loaded(vec![
+            event("old", Some(1_705_314_000), "older"),
+            event("new", Some(1_705_314_645), "newer"),
+        ]);
+        let text = render(&mut screen, 100, 4);
+        let rows: Vec<&str> = text.lines().collect();
+        assert!(rows[0].starts_with("Time         Type          Service               Message"));
+        assert!(rows[1].ends_with("newer"));
+        assert!(rows[2].ends_with("older"));
+    }
+
+    #[test]
+    fn only_the_newest_twenty_are_shown() {
+        let events = (0..25)
+            .map(|n| {
+                event(
+                    &n.to_string(),
+                    Some(1_705_314_000 + n),
+                    &format!("message {n}"),
+                )
+            })
+            .collect();
+        let mut screen = loaded(events);
+        let text = render(&mut screen, 100, 40);
+        assert!(text.contains("message 24"));
+        assert!(text.contains("message 5"));
+        assert!(!text.contains("message 4"));
+    }
+
+    #[test]
+    fn no_events_and_no_service_show_the_empty_text() {
+        for mut screen in [loaded(Vec::new()), answered(Response::Service(Ok(None)))] {
+            assert_eq!(
+                render(&mut screen, 80, 3).trim_end(),
+                "No events found for service 'web-api'"
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_response_shows_the_aws_message() {
+        let err = AwsError::new(
+            "DescribeServices",
+            AwsErrorKind::NotFound,
+            "ClusterNotFoundException: Cluster not found.",
+        );
+        let mut screen = answered(Response::Service(Err(err)));
+        assert!(
+            render(&mut screen, 80, 3).starts_with("ClusterNotFoundException: Cluster not found.")
+        );
+    }
+
+    #[test]
+    fn responses_for_other_requests_are_ignored() {
+        let screen = answered(Response::Clusters(Ok(Vec::new())));
         assert!(screen.is_busy());
+    }
+
+    #[test]
+    fn empty_snapshot() {
+        insta::assert_snapshot!("empty_80x24", render(&mut loaded(Vec::new()), 80, 24));
+    }
+
+    #[test]
+    fn ready_snapshots() {
+        insta::assert_snapshot!("ready_80x24", render(&mut loaded(sample()), 80, 24));
+        insta::assert_snapshot!("ready_20x5", render(&mut loaded(sample()), 20, 5));
     }
 
     #[test]
@@ -388,131 +361,5 @@ mod tests {
             line.spans.first().map(ToString::to_string).as_deref(),
             Some("Unknown      ")
         );
-    }
-
-    #[test]
-    fn events_are_shown_newest_first() {
-        let mut screen = loaded(vec![
-            event("old", Some(1_705_314_000), "older"),
-            event("new", Some(1_705_314_645), "newer"),
-        ]);
-        assert!(first_data_row(&mut screen).ends_with("newer"));
-    }
-
-    #[test]
-    fn only_the_newest_twenty_are_shown() {
-        let events = (0..25)
-            .map(|n| {
-                event(
-                    &n.to_string(),
-                    Some(1_705_314_000 + n),
-                    &format!("message {n}"),
-                )
-            })
-            .collect();
-        let mut screen = loaded(events);
-        let text = render(&mut screen, 100, 40);
-        assert!(text.contains("message 24"));
-        assert!(text.contains("message 5"));
-        assert!(!text.contains("message 4"));
-    }
-
-    #[test]
-    fn a_service_without_events_or_no_service_is_empty() {
-        let mut none = fresh();
-        none.on_response(Response::Service(Ok(None)), &test_context());
-        for mut screen in [loaded(Vec::new()), none] {
-            assert!(!screen.is_busy());
-            assert_eq!(
-                render(&mut screen, 80, 3).trim_end(),
-                "No events found for service 'web-api'"
-            );
-        }
-    }
-
-    #[test]
-    fn an_error_response_shows_the_aws_message() {
-        let mut screen = failed();
-        assert!(
-            render(&mut screen, 80, 3).starts_with("ClusterNotFoundException: Cluster not found.")
-        );
-    }
-
-    #[test]
-    fn r_reloads_from_ready_empty_and_failed() {
-        for mut screen in [loaded(sample()), loaded(Vec::new()), failed()] {
-            let outcome = press(&mut screen, KeyCode::Char('r'));
-            assert!(matches!(
-                &outcome.effects[..],
-                [Effect::Aws {
-                    request: Request::Service { .. },
-                    ..
-                }]
-            ));
-            assert!(screen.is_busy());
-        }
-    }
-
-    #[test]
-    fn keys_do_nothing_while_loading() {
-        let mut screen = fresh();
-        for code in [KeyCode::Char('r'), KeyCode::Down, KeyCode::Enter] {
-            let outcome = press(&mut screen, code);
-            assert!(outcome.effects.is_empty(), "{code:?}");
-            assert!(matches!(outcome.nav, Nav::Stay), "{code:?}");
-        }
-    }
-
-    #[test]
-    fn scroll_keys_move_the_view_and_send_nothing() {
-        let events = (0..20)
-            .map(|n| {
-                event(
-                    &n.to_string(),
-                    Some(1_705_314_000 + n),
-                    &format!("message {n}"),
-                )
-            })
-            .collect();
-        let mut screen = loaded(events);
-        let before = render(&mut screen, 80, 6);
-        let outcome = press(&mut screen, KeyCode::Down);
-        assert_eq!(outcome.effects, Vec::new());
-        assert_ne!(render(&mut screen, 80, 6), before);
-    }
-
-    #[test]
-    fn responses_for_other_requests_are_ignored() {
-        let mut screen = fresh();
-        screen.on_response(Response::Clusters(Ok(Vec::new())), &test_context());
-        assert!(screen.is_busy());
-    }
-
-    #[test]
-    fn loading_snapshots() {
-        let mut screen = fresh();
-        insta::assert_snapshot!("loading_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("loading_20x5", render(&mut screen, 20, 5));
-    }
-
-    #[test]
-    fn failed_snapshots() {
-        let mut screen = failed();
-        insta::assert_snapshot!("failed_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("failed_20x5", render(&mut screen, 20, 5));
-    }
-
-    #[test]
-    fn empty_snapshots() {
-        let mut screen = loaded(Vec::new());
-        insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("empty_20x5", render(&mut screen, 20, 5));
-    }
-
-    #[test]
-    fn ready_snapshots() {
-        let mut screen = loaded(sample());
-        insta::assert_snapshot!("ready_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("ready_20x5", render(&mut loaded(sample()), 20, 5));
     }
 }
