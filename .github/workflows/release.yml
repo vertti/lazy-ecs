@@ -108,7 +108,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: false
-          install_args: "rust uv pipx:maturin"
+          install_args: "rust uv"
       - name: Install the musl toolchain
         if: contains(matrix.target, 'linux-musl')
         run: |
@@ -138,7 +138,7 @@ jobs:
         run: |
           # COMPAT is deliberately unquoted: it holds zero or more platform tags.
           # shellcheck disable=SC2086
-          maturin build --release --locked --target "$TARGET" ${COMPAT:+--compatibility $COMPAT} --auditwheel skip -o ../../wheels
+          uvx --from maturin==1.16.0 maturin build --release --locked --target "$TARGET" ${COMPAT:+--compatibility $COMPAT} --auditwheel skip -o ../../wheels
           ls -l ../../wheels
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

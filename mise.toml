@@ -14,7 +14,6 @@ hk = "2.15.0"
 pkl = "0.33.1"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
-"pipx:maturin" = "1.16.0"
 
 [env]
 # Shares compiled dependencies between worktrees. Empty in CI, where rust-cache does this.
