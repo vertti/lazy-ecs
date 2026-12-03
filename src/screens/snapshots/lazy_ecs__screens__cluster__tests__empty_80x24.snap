@@ -1,0 +1,6 @@
+---
+source: src/screens/cluster.rs
+expression: "render(&mut screen, 80, 24)"
+---
+No services found in cluster 'production'
+> [o] Open in AWS console

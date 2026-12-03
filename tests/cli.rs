@@ -159,4 +159,17 @@ mod tests {
         assert_eq!(output.status.code(), Some(2));
         assert_eq!(text(&output.stderr), NO_REGION);
     }
+
+    #[test]
+    fn refuses_to_start_when_stdout_is_not_a_terminal() {
+        let config = "[default]\nregion = eu-west-1\naws_access_key_id = AKIAEXAMPLE\naws_secret_access_key = s3cr3t-value\n";
+        let sandbox = Sandbox::new("not-a-terminal", config);
+        let output = sandbox.run(&[], &[]);
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(text(&output.stdout), "");
+        assert_eq!(
+            text(&output.stderr),
+            "error: lazy-ecs needs a terminal; stdout is not one.\n"
+        );
+    }
 }

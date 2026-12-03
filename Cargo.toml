@@ -28,10 +28,11 @@ jiff = "1.1"
 lazy-ecs-aws = { path = "crates/lazy-ecs-aws", version = "0.0.0-dev" }
 lazy-ecs-core = { path = "crates/lazy-ecs-core", version = "0.0.0-dev" }
 open = "5.4"
-ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "unstable-rendered-line-info"] }
 serde_json = "1.0"
 thiserror = "2"
 tokio = { version = "1.54", features = ["rt", "macros", "time", "sync"] }
+unicode-segmentation = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -119,6 +120,7 @@ lazy-ecs-core.workspace = true
 open.workspace = true
 ratatui.workspace = true
 tokio.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

@@ -1796,6 +1796,7 @@ dependencies = [
  "open",
  "ratatui",
  "tokio",
+ "unicode-segmentation",
 ]
 
 [[package]]

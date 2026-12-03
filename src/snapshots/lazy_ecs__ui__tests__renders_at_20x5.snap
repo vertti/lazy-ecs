@@ -1,9 +1,0 @@
----
-source: src/ui.rs
-expression: "render(20, 5)"
----
-lazy-ecs  dev eu-wes
-lazy-ecs VERSION
-profile: dev
-region: eu-west-1
-q quit

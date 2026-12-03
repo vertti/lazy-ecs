@@ -112,11 +112,18 @@ impl Tasks {
                     self.tails.start(origin, generation, stream);
                 }
                 Effect::StopTail { origin } => self.tails.stop(origin),
-                Effect::OpenUrl(url) => drop(open::that_detached(url)),
+                Effect::OpenUrl(url) => self.open_url(&url),
                 Effect::Quit => quit = true,
             }
         }
         quit
+    }
+
+    fn open_url(&self, url: &str) {
+        if let Err(err) = open::that_detached(url) {
+            let status = format!("Could not open the browser: {err}");
+            drop(self.tails.sender.send(Msg::Status(status)));
+        }
     }
 
     fn spawn_request(&self, origin: ScreenId, request: Request) {

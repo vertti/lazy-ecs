@@ -1,0 +1,5 @@
+---
+source: src/ui/load.rs
+expression: "render(&Load::Loading, 20, 5)"
+---
+Loading...

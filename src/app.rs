@@ -14,5 +14,5 @@ pub(crate) use effect::Effect;
 pub(crate) use model::{Context, Model};
 pub(crate) use msg::Msg;
 pub(crate) use request::{Request, Response};
-pub(crate) use screen::{Hint, Nav, Outcome, Screen, ScreenId};
+pub(crate) use screen::{Hint, Outcome, Screen, ScreenId};
 pub(crate) use update::update;

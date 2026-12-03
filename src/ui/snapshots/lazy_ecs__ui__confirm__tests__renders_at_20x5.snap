@@ -1,0 +1,5 @@
+---
+source: src/ui/confirm.rs
+expression: "render(20, 5)"
+---
+Enlarge the terminal

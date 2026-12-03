@@ -1,0 +1,7 @@
+---
+source: src/screens/cluster.rs
+expression: "render(&mut screen, 80, 10)"
+---
+/ Wo
+> ▲ worker (1/2)
+  [o] Open in AWS console

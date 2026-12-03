@@ -1,3 +1,4 @@
+use lazy_ecs_core::arn;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::effect::Effect;
@@ -7,14 +8,24 @@ use super::request::Response;
 use super::screen::{Nav, Outcome, ScreenId};
 
 pub(crate) fn update(model: &mut Model, msg: Msg) -> Vec<Effect> {
-    match msg {
+    let effects = match msg {
         Msg::Tick => {
             model.tick = model.tick.wrapping_add(1);
             Vec::new()
         }
+        Msg::Status(text) => {
+            model.status = Some(text);
+            Vec::new()
+        }
         Msg::Key(key) => on_key(model, key),
         Msg::Aws { origin, response } => on_response(model, origin, response),
+    };
+    for effect in &effects {
+        if let Effect::OpenUrl(url) = effect {
+            model.status = Some(format!("Opening {url}"));
+        }
     }
+    effects
 }
 
 fn is_ctrl_c(key: KeyEvent) -> bool {
@@ -25,12 +36,21 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if is_ctrl_c(key) {
         return vec![Effect::Quit];
     }
+    model.status = None;
+    if model.help {
+        model.help = false;
+        return Vec::new();
+    }
     let Some(top) = model.screens.last_mut() else {
         return vec![Effect::Quit];
     };
     if !top.wants_text_input() {
         match key.code {
             KeyCode::Char('q') => return vec![Effect::Quit],
+            KeyCode::Char('?') => {
+                model.help = true;
+                return Vec::new();
+            }
             KeyCode::Esc | KeyCode::Char('b') => {
                 let mut effects = Vec::new();
                 pop_top(model, &mut effects);
@@ -51,6 +71,13 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
     else {
         return Vec::new();
     };
+    if let Response::Clusters(Ok(clusters)) = &response
+        && let Some(account) = clusters
+            .first()
+            .and_then(|cluster| arn::account_id(&cluster.arn))
+    {
+        model.context.account_id = Some(account.to_owned());
+    }
     let is_top = position == model.screens.len().saturating_sub(1);
     let Some(screen) = model.screens.get_mut(position) else {
         return Vec::new();
@@ -60,7 +87,14 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
 }
 
 fn apply(model: &mut Model, outcome: Outcome, from_top: bool) -> Vec<Effect> {
-    let Outcome { nav, mut effects } = outcome;
+    let Outcome {
+        nav,
+        mut effects,
+        status,
+    } = outcome;
+    if status.is_some() {
+        model.status = status;
+    }
     if !from_top {
         return effects;
     }
@@ -92,6 +126,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use lazy_ecs_core::arn::Cluster;
     use lazy_ecs_core::time::TimeZone;
     use ratatui::Frame;
     use ratatui::layout::Rect;
@@ -144,11 +179,11 @@ mod tests {
             match key.code {
                 KeyCode::Char('p') => Outcome {
                     nav: Nav::Push(Self::boxed(false, &self.log)),
-                    effects: Vec::new(),
+                    ..Outcome::default()
                 },
                 KeyCode::Char('x') => Outcome {
                     nav: Nav::Pop,
-                    effects: Vec::new(),
+                    ..Outcome::default()
                 },
                 _ => Outcome::default(),
             }
@@ -160,6 +195,7 @@ mod tests {
             Outcome {
                 nav: Nav::Pop,
                 effects: vec![Effect::OpenUrl("from response".to_owned())],
+                status: Some("from response".to_owned()),
             }
         }
         fn draw(&mut self, _frame: &mut Frame<'_>, _area: Rect, _ctx: &Context) {}
@@ -176,6 +212,7 @@ mod tests {
             },
             status: None,
             tick: 0,
+            help: false,
         }
     }
 
@@ -362,11 +399,152 @@ mod tests {
     }
 
     #[test]
+    fn a_clusters_response_for_an_unknown_screen_changes_nothing() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        let before = model.context.clone();
+        let origin = ScreenId::next();
+        let response = cluster_response("arn:aws:ecs:us-east-1:999988887777:cluster/c");
+        let effects = update(&mut model, Msg::Aws { origin, response });
+        assert_eq!(effects, Vec::new());
+        assert_eq!(model.context, before);
+        assert_eq!(model.context.account_id, None);
+    }
+
+    #[test]
     fn tick_increments_the_counter() {
         let log = Log::default();
         let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
         assert_eq!(update(&mut model, Msg::Tick), Vec::new());
         update(&mut model, Msg::Tick);
         assert_eq!(model.tick, 2);
+    }
+
+    fn cluster_response(arn: &str) -> Response {
+        Response::Clusters(Ok(vec![Cluster {
+            arn: arn.to_owned(),
+            name: "c".to_owned(),
+        }]))
+    }
+
+    #[test]
+    fn question_mark_opens_help_and_any_key_closes_it_and_is_consumed() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        update(&mut model, key(KeyCode::Char('?')));
+        assert!(model.help);
+        assert_eq!(log.borrow().len(), 0);
+        assert_eq!(update(&mut model, key(KeyCode::Char('q'))), Vec::new());
+        assert!(!model.help);
+        assert_eq!(log.borrow().len(), 0);
+    }
+
+    #[test]
+    fn ctrl_c_quits_while_help_is_open() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        model.help = true;
+        assert_eq!(update(&mut model, ctrl_c()), vec![Effect::Quit]);
+    }
+
+    #[test]
+    fn question_mark_reaches_a_text_input() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(true, &log)]);
+        update(&mut model, key(KeyCode::Char('?')));
+        assert!(!model.help);
+        assert_eq!(log.borrow().len(), 1);
+    }
+
+    #[test]
+    fn any_key_clears_the_status_before_the_screen_handles_it() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        model.status = Some("old".to_owned());
+        update(&mut model, key(KeyCode::Char('z')));
+        assert_eq!(model.status, None);
+        assert_eq!(log.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_status_message_sets_the_status() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        update(
+            &mut model,
+            Msg::Status("Could not open the browser: x".to_owned()),
+        );
+        assert_eq!(
+            model.status.as_deref(),
+            Some("Could not open the browser: x")
+        );
+    }
+
+    #[test]
+    fn an_open_url_effect_sets_the_opening_status() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        let origin = ids(&model)[0];
+        update(
+            &mut model,
+            Msg::Aws {
+                origin,
+                response: response(),
+            },
+        );
+        assert_eq!(model.status.as_deref(), Some("Opening from response"));
+    }
+
+    #[test]
+    fn a_status_from_a_screen_that_is_not_on_top_is_kept() {
+        let log = Log::default();
+        let mut model = model_with(vec![
+            TestScreen::boxed(false, &log),
+            TestScreen::boxed(false, &log),
+        ]);
+        let bottom = ids(&model)[0];
+        let msg = Msg::Aws {
+            origin: bottom,
+            response: response(),
+        };
+        update(&mut model, msg);
+        assert_eq!(model.status.as_deref(), Some("Opening from response"));
+    }
+
+    #[test]
+    fn an_outcome_status_is_copied_to_the_model() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        let outcome = Outcome::status("from outcome".to_owned());
+        apply(&mut model, outcome, true);
+        assert_eq!(model.status.as_deref(), Some("from outcome"));
+        apply(&mut model, Outcome::default(), true);
+        assert_eq!(model.status.as_deref(), Some("from outcome"));
+    }
+
+    #[test]
+    fn the_account_id_is_taken_from_the_first_cluster_arn() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        let origin = ids(&model)[0];
+        let response = cluster_response("arn:aws:ecs:us-east-1:111122223333:cluster/c");
+        update(&mut model, Msg::Aws { origin, response });
+        assert_eq!(model.context.account_id.as_deref(), Some("111122223333"));
+    }
+
+    #[test]
+    fn an_unparsable_cluster_arn_keeps_the_known_account() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        model.context.account_id = Some("111122223333".to_owned());
+        let origin = ids(&model)[0];
+        update(
+            &mut model,
+            Msg::Aws {
+                origin,
+                response: cluster_response("nonsense"),
+            },
+        );
+        assert_eq!(model.context.account_id.as_deref(), Some("111122223333"));
     }
 }

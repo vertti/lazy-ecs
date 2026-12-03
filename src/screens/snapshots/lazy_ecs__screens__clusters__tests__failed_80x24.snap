@@ -1,0 +1,6 @@
+---
+source: src/screens/clusters.rs
+expression: "render(&mut screen, 80, 24)"
+---
+AccessDeniedException: not allowed to list clusters
+Press r to retry
