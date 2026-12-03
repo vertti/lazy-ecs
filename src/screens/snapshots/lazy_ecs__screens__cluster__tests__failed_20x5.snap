@@ -1,0 +1,8 @@
+---
+source: src/screens/cluster.rs
+expression: "render(&mut screen, 20, 5)"
+---
+ClusterNotFoundExcep
+tion: Cluster not
+found.
+Press r to retry

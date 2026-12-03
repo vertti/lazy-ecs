@@ -1,0 +1,8 @@
+---
+source: src/ui/load.rs
+expression: "render(&load, 20, 5)"
+---
+ListClusters:
+AccessDenied: not
+allowed
+Press r to retry

@@ -4,7 +4,7 @@ mod runtime;
 mod screens;
 mod ui;
 
-use std::io::{self, Write as _};
+use std::io::{self, IsTerminal as _, Write as _};
 use std::process::ExitCode;
 
 use clap::Parser as _;
@@ -14,7 +14,7 @@ use lazy_ecs_core::time::TimeZone;
 
 use crate::app::{Context, ScreenId};
 use crate::cli::Cli;
-use crate::screens::placeholder::PlaceholderScreen;
+use crate::screens::clusters::ClustersScreen;
 
 const STARTUP_EXIT_CODE: u8 = 2;
 
@@ -43,13 +43,16 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     let time_zone = TimeZone::system();
     runtime::block_on(async {
         let aws = Aws::connect(&auth).await?;
+        if !io::stdout().is_terminal() {
+            anyhow::bail!("lazy-ecs needs a terminal; stdout is not one.");
+        }
         let context = Context {
             profile_label: aws.profile_label().to_owned(),
             region: aws.region().to_owned(),
             account_id: None,
             time_zone,
         };
-        let root = Box::new(PlaceholderScreen::new(ScreenId::next()));
+        let root = Box::new(ClustersScreen::new(ScreenId::next()));
         runtime::run(&aws, context, root).await?;
         anyhow::Ok(())
     })??;

@@ -1,0 +1,7 @@
+---
+source: src/ui/menu.rs
+expression: "render(&mut menu, 40, 6)"
+---
+/ AL
+> alpha
+  [o] Open in AWS console

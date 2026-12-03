@@ -16,6 +16,7 @@ pub(crate) struct Model {
     pub(crate) context: Context,
     pub(crate) status: Option<String>,
     pub(crate) tick: u64,
+    pub(crate) help: bool,
 }
 
 impl Model {
@@ -26,6 +27,7 @@ impl Model {
             context,
             status: None,
             tick: 0,
+            help: false,
         };
         (model, effects)
     }

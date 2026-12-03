@@ -42,6 +42,7 @@ pub(crate) trait Screen {
 pub(crate) struct Outcome {
     pub(crate) nav: Nav,
     pub(crate) effects: Vec<Effect>,
+    pub(crate) status: Option<String>,
 }
 
 #[derive(Default)]

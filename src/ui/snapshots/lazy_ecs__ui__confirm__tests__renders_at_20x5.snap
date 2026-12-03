@@ -1,0 +1,9 @@
+---
+source: src/ui/confirm.rs
+expression: "render(20, 5)"
+---
+┌ Confirm ─────────┐
+│Force new deployme│
+│Target:  web-api i│
+│Account: 123456789│
+└──────────────────┘

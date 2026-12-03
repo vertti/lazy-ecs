@@ -11,6 +11,7 @@ use super::screen::ScreenId;
 pub(crate) enum Msg {
     Key(KeyEvent),
     Tick,
+    Status(String),
     Aws {
         origin: ScreenId,
         response: Response,

@@ -1,0 +1,7 @@
+---
+source: src/ui/menu.rs
+expression: "render(&mut menu, 40, 4)"
+---
+/ zzz
+No matches
+> [o] Open in AWS console
