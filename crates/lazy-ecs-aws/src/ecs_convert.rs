@@ -500,8 +500,17 @@ mod tests {
     fn an_empty_command_list_differs_from_an_absent_one() {
         let empty = SdkContainerDefinition::builder()
             .set_command(Some(vec![]))
+            .set_entry_point(Some(vec![]))
             .build();
-        assert_eq!(container_definition(&empty).command, Some(vec![]));
+        let converted = container_definition(&empty);
+        assert_eq!(converted.command, Some(vec![]));
+        assert_eq!(converted.entry_point, Some(vec![]));
+    }
+
+    #[test]
+    fn a_zero_exit_code_is_kept() {
+        let zero = Container::builder().exit_code(0).build();
+        assert_eq!(task_container(&zero).exit_code, Some(0));
     }
 
     #[test]

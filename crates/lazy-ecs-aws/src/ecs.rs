@@ -698,6 +698,38 @@ mod tests {
         assert_eq!(found, vec![]);
     }
 
+    fn list_tasks_error_rule(status: DesiredStatus) -> Rule {
+        mock!(Client::list_tasks)
+            .match_requests(move |req| {
+                req.cluster() == Some("c")
+                    && req.service_name() == Some("web")
+                    && req.desired_status() == Some(&status)
+            })
+            .then_error(|| ListTasksError::generic(denied()))
+    }
+
+    #[tokio::test]
+    async fn history_fails_when_only_the_stopped_list_fails() {
+        let running = list_tasks_rule(Some(DesiredStatus::Running), vec![vec![task_arn(1)]]);
+        let stopped = list_tasks_error_rule(DesiredStatus::Stopped);
+        let describe = describe_tasks_rule(vec![task_arn(1)]);
+        let err = fetch_task_history(&client(&[&running, &stopped, &describe]), "c", "web", 50)
+            .await
+            .unwrap_err();
+        assert_denied(&err, "ListTasks");
+    }
+
+    #[tokio::test]
+    async fn history_fails_when_only_the_running_list_fails() {
+        let running = list_tasks_error_rule(DesiredStatus::Running);
+        let stopped = list_tasks_rule(Some(DesiredStatus::Stopped), vec![vec![task_arn(9)]]);
+        let describe = describe_tasks_rule(vec![task_arn(9)]);
+        let err = fetch_task_history(&client(&[&running, &stopped, &describe]), "c", "web", 50)
+            .await
+            .unwrap_err();
+        assert_denied(&err, "ListTasks");
+    }
+
     #[tokio::test]
     async fn history_list_error() {
         let rule = mock!(Client::list_tasks).then_error(|| ListTasksError::generic(denied()));
