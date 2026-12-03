@@ -51,7 +51,7 @@ fn split_line(line: Line<'static>) -> Vec<Line<'static>> {
         piece.alignment = line.alignment;
         pieces.push(piece);
     };
-    for span in &line.spans {
+    for span in line.spans.iter().filter(|span| !span.content.is_empty()) {
         let mut rest: &str = span.content.as_ref();
         loop {
             if room == 0 {
@@ -631,6 +631,15 @@ mod tests {
             };
             assert_eq!(span.style, expected);
         }
+    }
+
+    #[test]
+    fn an_empty_span_after_a_piece_boundary_adds_no_blank_line() {
+        let text = "a".repeat(4_096);
+        let line = Line::from(vec![Span::raw(text.clone()), Span::raw("")]);
+        let view = TextView::new(vec![line]);
+        assert_eq!(view.lines.len(), 2);
+        assert_eq!(stored_text(&view).concat(), text);
     }
 
     #[test]

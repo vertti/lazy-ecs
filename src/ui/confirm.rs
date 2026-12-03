@@ -105,7 +105,7 @@ impl Confirm {
         let inner_width = area.width.min(MAX_WIDTH).saturating_sub(2);
         let rows = paragraph.line_count(inner_width.max(1));
         let height = u16::try_from(rows.saturating_add(2)).unwrap_or(u16::MAX);
-        self.fits = !area.is_empty() && height <= area.height;
+        self.fits = inner_width >= 1 && height <= area.height;
         if !self.fits {
             frame.render_widget(Paragraph::new("Enlarge the terminal to confirm"), area);
             return;
@@ -168,6 +168,15 @@ mod tests {
         assert_eq!(dialog.on_key(key(KeyCode::Enter)), None);
         drawn_at(&mut dialog, 80, 24);
         assert_eq!(dialog.on_key(key(KeyCode::Enter)), Some(Answer::Yes));
+    }
+
+    #[test]
+    fn a_dialog_with_no_visible_inner_width_refuses_yes() {
+        for width in [0, 1, 2] {
+            let mut dialog = unseen();
+            drawn_at(&mut dialog, width, 250);
+            assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), None, "{width}");
+        }
     }
 
     #[test]
