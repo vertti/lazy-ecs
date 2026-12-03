@@ -256,6 +256,8 @@ pub struct AuthOptions { pub profile: Option<String>, pub region: Option<String>
 
 `Timestamp` is `jiff::Timestamp`, re-exported from core together with `TimeZone` so the other crates do not depend on jiff directly. Maps are `BTreeMap` so iteration order is fixed and output is stable. `LogTarget` is built by a core function from a container's log configuration, the task ARN and the region.
 
+The types above cross the boundary between the AWS layer and the screens, and only a contract change adds to them. A core module also exports the result types of its own functions, next to those functions: `task::{TaskListEntry, HistoryRow, HistorySummary, FailureAnalysis, KnownExit, Tone, FailureView, FailedContainer, TaskDetails, DetailContainer}`, `container::{SecretRow, SecretSource, VolumeMount}`, `logs::LogEventKey`, `metrics::MetricStatistics`, `taskdef::{TaskDefChange, KeyChange}`, `service::{ServiceHealth, ServiceLabel, EventCategory}`. The source is the reference for their fields.
+
 ## AWS layer API
 
 These signatures are the contract between the AWS units and the screen units. Wave 0 lands them as stubs. `Request` and `Response` in `src/app` have one variant per method, and the runtime's executor is one `match` from `Request` to a call on `Aws`.
