@@ -51,9 +51,8 @@ pub(crate) struct TaskScreen {
     service: String,
     task_arn: String,
     load: Load<Loaded>,
-    task: Option<(Task, TaskDefinition)>,
-    service_answered: bool,
-    desired_arn: Option<String>,
+    task: Option<Result<(Task, TaskDefinition), String>>,
+    desired: Option<Result<Option<String>, String>>,
     menu: Menu<Choice>,
     confirm: Option<Confirm>,
     stopping: bool,
@@ -75,8 +74,7 @@ impl TaskScreen {
             task_arn,
             load: Load::Loading,
             task: None,
-            service_answered: false,
-            desired_arn: None,
+            desired: None,
             menu: Menu::new("No containers found", actions),
             confirm: None,
             stopping: false,
@@ -86,8 +84,7 @@ impl TaskScreen {
     fn request(&mut self) -> Vec<Effect> {
         self.load = Load::Loading;
         self.task = None;
-        self.service_answered = false;
-        self.desired_arn = None;
+        self.desired = None;
         vec![
             Effect::Aws {
                 origin: self.id,
@@ -106,50 +103,37 @@ impl TaskScreen {
         ]
     }
 
-    fn fail(&mut self, message: String) {
-        self.load = Load::Failed(message);
-    }
-
     fn finish_loading(&mut self, ctx: &Context) {
-        if !self.load.is_loading() {
-            return;
-        }
-        let Some((task, definition)) = &self.task else {
+        let (Some(task), Some(service)) = (&self.task, &self.desired) else {
             return;
         };
-        if !self.service_answered {
-            return;
-        }
-        let details = task_details(
-            task,
-            definition,
-            self.desired_arn.as_deref(),
-            &ctx.time_zone,
-        );
-        let loaded = Loaded {
-            definition: definition.clone(),
-            lines: detail_lines(&details),
+        self.load = match (task, service) {
+            (Ok((task, definition)), Ok(desired)) => {
+                let details = task_details(task, definition, desired.as_deref(), &ctx.time_zone);
+                self.menu.set_items(container_items(&definition.containers));
+                Load::Ready(Loaded {
+                    definition: definition.clone(),
+                    lines: detail_lines(&details),
+                })
+            }
+            (Err(message), _) | (_, Err(message)) => Load::Failed(message.clone()),
         };
-        self.menu.set_items(container_items(&definition.containers));
-        self.load = Load::Ready(loaded);
     }
 
     fn on_loaded_response(&mut self, response: Response) {
         match response {
-            Response::TaskWithDefinition(Ok(Some(pair))) => self.task = Some(pair),
+            Response::TaskWithDefinition(Ok(Some(pair))) => self.task = Some(Ok(pair)),
             Response::TaskWithDefinition(Ok(None)) => {
-                self.fail(format!(
+                self.task = Some(Err(format!(
                     "Could not fetch task details for {}",
                     self.task_arn
-                ));
+                )));
             }
-            Response::TaskWithDefinition(Err(err)) | Response::Service(Err(err)) => {
-                self.fail(err.message);
-            }
+            Response::TaskWithDefinition(Err(err)) => self.task = Some(Err(err.message)),
             Response::Service(Ok(service)) => {
-                self.service_answered = true;
-                self.desired_arn = service.and_then(|service| service.task_definition_arn);
+                self.desired = Some(Ok(service.and_then(|service| service.task_definition_arn)));
             }
+            Response::Service(Err(err)) => self.desired = Some(Err(err.message)),
             _ => {}
         }
     }
@@ -531,6 +515,10 @@ mod tests {
             "AccessDenied: no",
         );
         screen.on_response(Response::TaskWithDefinition(Err(err)), &test_context());
+        screen.on_response(
+            Response::Service(Ok(Some(service(DEFINITION_ARN)))),
+            &test_context(),
+        );
         screen
     }
 
@@ -677,18 +665,70 @@ mod tests {
     fn a_missing_task_fails_with_the_python_message() {
         let mut screen = fresh();
         screen.on_response(Response::TaskWithDefinition(Ok(None)), &test_context());
+        screen.on_response(Response::Service(Ok(None)), &test_context());
         assert_eq!(
             screen.load,
             Load::Failed(format!("Could not fetch task details for {TASK_ARN}"))
         );
     }
 
+    fn task_error() -> Response {
+        Response::TaskWithDefinition(Err(AwsError::new(
+            "DescribeTasks",
+            AwsErrorKind::AccessDenied,
+            "AccessDenied: no",
+        )))
+    }
+
+    fn service_ok() -> Response {
+        Response::Service(Ok(Some(service(DEFINITION_ARN))))
+    }
+
+    fn task_ok() -> Response {
+        Response::TaskWithDefinition(Ok(Some((task(), two_containers()))))
+    }
+
     #[test]
-    fn error_responses_show_the_aws_message() {
-        assert_eq!(failed().load, Load::Failed("AccessDenied: no".to_owned()));
+    fn a_failed_task_request_waits_for_the_service() {
         let mut screen = fresh();
-        screen.on_response(Response::Service(Err(aws_error("denied"))), &test_context());
+        let ctx = test_context();
+        screen.on_response(task_error(), &ctx);
+        assert!(screen.is_busy());
+        assert_eq!(press(&mut screen, KeyCode::Char('r')).effects, Vec::new());
+        screen.on_response(service_ok(), &ctx);
+        assert!(!screen.is_busy());
+        assert_eq!(screen.load, Load::Failed("AccessDenied: no".to_owned()));
+    }
+
+    #[test]
+    fn a_failed_service_request_waits_for_the_task() {
+        let mut screen = fresh();
+        let ctx = test_context();
+        screen.on_response(Response::Service(Err(aws_error("denied"))), &ctx);
+        assert!(screen.is_busy());
+        assert_eq!(press(&mut screen, KeyCode::Char('r')).effects, Vec::new());
+        screen.on_response(task_ok(), &ctx);
         assert_eq!(screen.load, Load::Failed("denied".to_owned()));
+    }
+
+    #[test]
+    fn the_task_error_wins_when_both_fail() {
+        let mut screen = fresh();
+        let ctx = test_context();
+        screen.on_response(Response::Service(Err(aws_error("denied"))), &ctx);
+        screen.on_response(task_error(), &ctx);
+        assert_eq!(screen.load, Load::Failed("AccessDenied: no".to_owned()));
+    }
+
+    #[test]
+    fn a_retry_after_a_failed_attempt_takes_the_next_two_answers() {
+        let mut screen = failed();
+        let ctx = test_context();
+        assert_eq!(press(&mut screen, KeyCode::Char('r')).effects.len(), 2);
+        screen.on_response(service_ok(), &ctx);
+        assert!(screen.is_busy());
+        screen.on_response(task_ok(), &ctx);
+        assert!(matches!(screen.load, Load::Ready(_)));
     }
 
     #[test]
@@ -707,20 +747,6 @@ mod tests {
             loaded.lines.get(3).map(ToString::to_string).as_deref(),
             Some("Version: ✗ Outdated version")
         );
-    }
-
-    #[test]
-    fn late_responses_after_a_failure_are_ignored() {
-        let mut screen = failed();
-        screen.on_response(
-            Response::Service(Ok(Some(service(DEFINITION_ARN)))),
-            &test_context(),
-        );
-        screen.on_response(
-            Response::TaskWithDefinition(Ok(Some((task(), two_containers())))),
-            &test_context(),
-        );
-        assert_eq!(screen.load, Load::Failed("AccessDenied: no".to_owned()));
     }
 
     #[test]
