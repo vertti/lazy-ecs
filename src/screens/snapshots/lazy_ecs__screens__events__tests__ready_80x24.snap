@@ -1,0 +1,11 @@
+---
+source: src/screens/events.rs
+expression: "render(&mut loaded(sample()), 80, 24)"
+---
+Time         Type          Service               Message
+01/15 10:30  Deployment    web-api               has started a deployment
+01/15 10:25  Scaling       web-api               scaling completed successfully
+01/15 10:20  Failure       web-api               task failed to start
+01/15 10:03  Other         web-api               ELB health check configuration
+has been changed
+Unknown      Other                               unprefixed message

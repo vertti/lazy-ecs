@@ -1,0 +1,7 @@
+---
+source: src/screens/metrics.rs
+expression: "render(&mut loaded(metrics()), 80, 24)"
+---
+Metrics for service 'web-api' (last hour):
+CPU:    Current:  45.5%  |  Avg:  40.2%  |  Peak:  78.0%  |  Low:  30.0%
+Memory: Current:  62.3%  |  Avg:  56.1%  |  Peak:  85.0%  |  Low:  50.0%

@@ -36,6 +36,8 @@ enum Load<T> {
 
 Draw all three. `load::draw_pending(frame, area, &load)` draws `Loading` and `Failed`; the screen draws `Ready`. An empty `Ready` list gets its own message, the one the Python app prints for that case.
 
+A response carries only the screen's id, not which attempt it answers. So a screen never has two attempts in flight. A screen that loads with two requests stays in `Loading` until both have answered, and only then shows the result or the first error. If it showed the error at once, `r` would start a second attempt and the late answer from the first would land in it. Ignore `r` while loading; `ListPage` and `TextScreen` already do.
+
 A screen that is one list uses `ui::list_page::ListPage<V>`. It owns the `Load` state and a `Menu<V>`, draws all three states, and turns `r` into `PageEvent::Reload`. `ClustersScreen` and `ClusterScreen` are built on it.
 
 A screen that only shows text has no struct of its own. Its module holds pure functions that build the lines, and one constructor function that returns `screens::text::TextScreen`.

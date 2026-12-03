@@ -1,0 +1,9 @@
+---
+source: src/screens/events.rs
+expression: "render(&mut loaded(sample()), 20, 5)"
+---
+Time         Type
+      Service
+       Message
+01/15 10:30
+Deployment

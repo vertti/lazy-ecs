@@ -1,0 +1,6 @@
+---
+source: src/screens/compare.rs
+expression: "render(&mut failed, 80, 24)"
+---
+AccessDenied: no
+Press r to retry

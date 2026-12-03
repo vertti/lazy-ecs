@@ -35,6 +35,7 @@ pub(crate) struct LogsScreen {
     container: ContainerDefinition,
     target: Option<LogTarget>,
     groups: Option<Load<Vec<String>>>,
+    discovery: TextView,
     recent: Load<usize>,
     filter: Option<String>,
     input: Option<Input>,
@@ -61,6 +62,7 @@ impl LogsScreen {
             container,
             target: None,
             groups: None,
+            discovery: TextView::new(Vec::new()),
             recent: Load::Loading,
             filter: None,
             input: None,
@@ -198,7 +200,16 @@ impl LogsScreen {
             Load::Ready(count) => count,
             _ => 0,
         };
-        let mut lines = vec![
+        let status = match (self.tailing, self.view.is_following()) {
+            (true, true) => "Tailing logs (following)",
+            (true, false) => "Tailing logs (paused)",
+            (false, _) => "Tail ended",
+        };
+        let mut lines = vec![Line::styled(status, theme::KEY_HINT)];
+        if let Some(error) = &self.ended_with {
+            lines.push(Line::styled(error.clone(), theme::ERROR));
+        }
+        lines.extend([
             Line::styled(
                 format!(
                     "Last {count} log entries for container '{}':",
@@ -208,55 +219,59 @@ impl LogsScreen {
             ),
             Line::styled(format!("Log group: {}", target.group), theme::DIM),
             Line::styled(format!("Log stream: {}", target.stream), theme::DIM),
-        ];
+        ]);
         if let Some(filter) = &self.filter {
             lines.push(Line::styled(
                 format!("Active filter: {filter}"),
                 theme::STATUS,
             ));
         }
-        let status = match (self.tailing, self.view.is_following()) {
-            (true, true) => "Tailing logs (following)",
-            (true, false) => "Tailing logs (paused)",
-            (false, _) => "Tail ended",
-        };
-        lines.push(Line::styled(status, theme::KEY_HINT));
-        if let Some(error) = &self.ended_with {
-            lines.push(Line::styled(error.clone(), theme::ERROR));
-        }
         lines
     }
 
-    fn draw_groups(&self, frame: &mut Frame<'_>, area: Rect, groups: &Load<Vec<String>>) {
-        let mut lines = vec![Line::styled(
+    fn missing_config_line(&self) -> Line<'static> {
+        Line::styled(
             format!(
                 "Could not find log configuration for container '{}'",
                 self.container.name
             ),
             theme::ERROR,
-        )];
-        match groups {
-            Load::Loading => lines.push(Line::styled("Loading...", theme::DIM)),
-            Load::Failed(message) => {
-                lines.push(Line::styled(message.clone(), theme::ERROR));
-                lines.push(Line::styled("Press r to retry", theme::DIM));
-            }
-            Load::Ready(names) => {
-                lines.push(Line::styled("Available log groups:", theme::DIM));
-                lines.extend(
-                    names
-                        .iter()
-                        .map(|name| Line::styled(format!("  • {name}"), theme::KEY_HINT)),
-                );
-            }
-        }
+        )
+    }
+
+    fn discovery_lines(&self, names: &[String]) -> Vec<Line<'static>> {
+        let mut lines = vec![
+            self.missing_config_line(),
+            Line::styled("Available log groups:", theme::DIM),
+        ];
+        lines.extend(
+            names
+                .iter()
+                .map(|name| Line::styled(format!("  • {name}"), theme::KEY_HINT)),
+        );
+        lines
+    }
+
+    fn draw_groups(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        let lines = match &self.groups {
+            Some(Load::Loading) => vec![
+                self.missing_config_line(),
+                Line::styled("Loading...", theme::DIM),
+            ],
+            Some(Load::Failed(message)) => vec![
+                self.missing_config_line(),
+                Line::styled(message.clone(), theme::ERROR),
+                Line::styled("Press r to retry", theme::DIM),
+            ],
+            _ => return self.discovery.draw(frame, area),
+        };
         frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
     }
 
     fn draw_tail(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let paragraph = Paragraph::new(self.header()).wrap(Wrap { trim: false });
         let wanted = u16::try_from(paragraph.line_count(area.width)).unwrap_or(u16::MAX);
-        let room = area.height.saturating_div(2).max(1);
+        let room = area.height.saturating_sub(3).max(1);
         let [top, bottom] =
             Layout::vertical([Constraint::Length(wanted.min(room)), Constraint::Min(0)])
                 .areas(area);
@@ -272,35 +287,56 @@ fn is_python_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-fn strip_escapes(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        match chars.clone().next() {
-            Some('[') => {
-                chars.next();
-                chars
-                    .by_ref()
-                    .find(|final_byte| ('\u{40}'..='\u{7e}').contains(final_byte));
-            }
-            Some(']') => {
-                chars.next();
-                let mut escape = false;
-                for c in chars.by_ref() {
-                    if c == '\u{7}' || (escape && c == '\\') {
-                        break;
-                    }
-                    escape = c == '\u{1b}';
-                }
-            }
-            _ => {}
-        }
+#[derive(Debug, Clone, Copy)]
+enum State {
+    Text,
+    Escape,
+    EscapeIntermediate,
+    Csi,
+    Str,
+    StrEscape,
+}
+
+fn step(state: State, c: char) -> (State, Option<char>) {
+    const ESC: char = '\u{1b}';
+    if matches!(state, State::Text) {
+        return if c == ESC {
+            (State::Escape, None)
+        } else {
+            (State::Text, Some(c))
+        };
     }
-    out
+    if c == '\u{18}' || c == '\u{1a}' {
+        return (State::Text, None);
+    }
+    match (state, c) {
+        (State::Str, ESC) => (State::StrEscape, None),
+        (State::Escape, '[') => (State::Csi, None),
+        (State::Escape, ']' | 'P' | 'X' | '^' | '_') => (State::Str, None),
+        (State::Str, '\u{7}')
+        | (State::StrEscape, '\\')
+        | (State::Csi, '\u{40}'..='\u{7e}')
+        | (State::Escape | State::EscapeIntermediate, '\u{30}'..='\u{7e}') => (State::Text, None),
+        (State::StrEscape, _) => step(State::Escape, c),
+        (State::Str, _) => (State::Str, None),
+        (_, ESC) => (State::Escape, None),
+        (State::Escape | State::EscapeIntermediate, '\u{20}'..='\u{2f}') => {
+            (State::EscapeIntermediate, None)
+        }
+        (State::Csi, '\u{20}'..='\u{3f}') => (State::Csi, None),
+        _ => (State::Text, Some(c)),
+    }
+}
+
+fn strip_escapes(text: &str) -> String {
+    let mut state = State::Text;
+    text.chars()
+        .filter_map(|c| {
+            let (next, kept) = step(state, c);
+            state = next;
+            kept
+        })
+        .collect()
 }
 
 fn entry(event: &LogEvent, tz: &TimeZone) -> (LogEventKey, Vec<Line<'static>>) {
@@ -372,7 +408,11 @@ impl Screen for LogsScreen {
             KeyCode::Char('c') if self.can_filter() => self.change_filter(None, ctx),
             KeyCode::Char('r') if self.failed() => Outcome::effects(self.restart(ctx)),
             _ => {
-                self.view.on_key(key);
+                if self.groups.is_some() {
+                    self.discovery.on_key(key);
+                } else {
+                    self.view.on_key(key);
+                }
                 Outcome::default()
             }
         }
@@ -382,13 +422,17 @@ impl Screen for LogsScreen {
         match response {
             Response::LogGroups(result) if self.groups.is_some() => {
                 self.groups = Some(match result {
-                    Ok(names) => Load::Ready(rank_log_groups(
-                        &names,
-                        &self.cluster,
-                        &self.container.name,
-                        None,
-                        None,
-                    )),
+                    Ok(names) => {
+                        let ranked = rank_log_groups(
+                            &names,
+                            &self.cluster,
+                            &self.container.name,
+                            None,
+                            None,
+                        );
+                        self.discovery = TextView::new(self.discovery_lines(&ranked));
+                        Load::Ready(ranked)
+                    }
                     Err(err) => Load::Failed(err.message),
                 });
             }
@@ -436,8 +480,8 @@ impl Screen for LogsScreen {
                     .map(|example| Line::from(Span::styled(*example, theme::DIM))),
             );
             frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
-        } else if let Some(groups) = &self.groups {
-            self.draw_groups(frame, area, groups);
+        } else if self.groups.is_some() {
+            self.draw_groups(frame, area);
         } else if matches!(self.recent, Load::Ready(_)) {
             self.draw_tail(frame, area);
         } else {
@@ -932,10 +976,41 @@ mod tests {
             ("\u{1b}[1;38;5;196mx\u{1b}[K", "x"),
             ("a [bold] b", "a [bold] b"),
             ("\u{1b}[31", ""),
+            ("\u{1b}(BERROR\u{1b}[0m", "ERROR"),
+            ("\u{1b}7hello\u{1b}8", "hello"),
+            ("\u{1b}=\u{1b}cx", "x"),
+            ("\u{1b}Pq1;2\u{1b}\\after", "after"),
+            ("\u{1b}_app\u{7}after", "after"),
+            ("tail\u{1b}", "tail"),
+            ("tail\u{1b}(", "tail"),
+            ("a\u{1b}\u{1}b", "a\u{1}b"),
         ];
         for (input, expected) in cases {
             assert_eq!(strip_escapes(input), expected, "{input:?}");
         }
+    }
+
+    #[test]
+    fn cancelled_and_restarted_sequences() {
+        let cases = [
+            ("before\u{1b}P$qm\u{18}VISIBLE", "beforeVISIBLE"),
+            ("before\u{1b}P$qm\u{1a}VISIBLE", "beforeVISIBLE"),
+            ("a\u{1b}[3\u{18}b", "ab"),
+            ("a\u{1b}]0;title\u{1b}[31mred\u{1b}[0m", "ared"),
+            ("a\u{1b}[12\nb", "a\nb"),
+            ("a\u{1b}\u{1b}[1mb", "ab"),
+            ("a\u{1b}(\u{18}b", "ab"),
+            ("a\u{1b}]x\u{1b}", "a"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(strip_escapes(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_string_keeps_the_text_after_it_through_entry() {
+        let cancelled = event(AT, "before\u{1b}P$qm\u{18}VISIBLE", None);
+        assert_eq!(texts(&cancelled), ["[12:34:56] beforeVISIBLE"]);
     }
 
     #[test]
@@ -963,6 +1038,65 @@ mod tests {
         assert_eq!(texts(&coloured), ["[12:34:56] ERROR boom", "  at x"]);
         let tabbed = event(AT, "a\tb", None);
         assert_eq!(texts(&tabbed), ["[12:34:56] a    b"]);
+    }
+
+    #[test]
+    fn tab_stops_after_the_timestamp_prefix_count_display_columns() {
+        assert_eq!(texts(&event(AT, "界\tX", None)), ["[12:34:56] 界   X"]);
+        assert_eq!(
+            texts(&event(AT, "e\u{301}\tX", None)),
+            ["[12:34:56] e\u{301}    X"]
+        );
+    }
+
+    #[test]
+    fn the_status_and_the_error_stay_in_a_short_frame() {
+        let mut screen = ready();
+        screen.target = screen.target.take().map(|t| LogTarget {
+            group: format!("/ecs/{}", "long-group-".repeat(8)),
+            stream: format!("ecs/{}", "long-stream-".repeat(8)),
+            ..t
+        });
+        screen.on_response(
+            Response::LogTailEnded {
+                generation: 1,
+                error: Some("StartLiveTail: AccessDenied: no".to_owned()),
+            },
+            &test_context(),
+        );
+        let frame = render(&mut screen, 80, 8);
+        assert!(frame.contains("Tail ended"), "{frame}");
+        assert!(frame.contains("AccessDenied"), "{frame}");
+        insta::assert_snapshot!("ended_long_names_80x8", frame);
+    }
+
+    #[test]
+    fn the_status_and_the_error_are_in_an_80x8_frame() {
+        let mut screen = ready();
+        screen.on_response(
+            Response::LogTailEnded {
+                generation: 1,
+                error: Some("StartLiveTail: AccessDenied: no".to_owned()),
+            },
+            &test_context(),
+        );
+        let frame = render(&mut screen, 80, 8);
+        assert!(frame.contains("Tail ended"), "{frame}");
+        assert!(frame.contains("AccessDenied"), "{frame}");
+        insta::assert_snapshot!("ended_80x8", frame);
+    }
+
+    #[test]
+    fn discovered_log_groups_scroll_at_20x5() {
+        let mut screen = screen_with(container(&[]));
+        let ctx = test_context();
+        screen.on_enter(&ctx);
+        let groups = ["/ecs/web-a", "/ecs/web-b", "/ecs/web-c"].map(str::to_owned);
+        screen.on_response(Response::LogGroups(Ok(groups.to_vec())), &ctx);
+        assert!(!render(&mut screen, 20, 5).contains("web-c"));
+        screen.on_key(key(KeyCode::End), &ctx);
+        let frame = render(&mut screen, 20, 5);
+        assert!(frame.contains("web-c"), "{frame}");
     }
 
     #[test]

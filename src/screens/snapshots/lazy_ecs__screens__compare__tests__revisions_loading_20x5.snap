@@ -1,0 +1,5 @@
+---
+source: src/screens/compare.rs
+expression: "render(&mut loading, 20, 5)"
+---
+Loading...
