@@ -8,7 +8,7 @@ use std::io::{self, Write as _};
 use std::process::ExitCode;
 
 use clap::Parser as _;
-use lazy_ecs_aws::Aws;
+use lazy_ecs_aws::{Aws, AwsError, AwsErrorKind};
 use lazy_ecs_core::AuthOptions;
 use lazy_ecs_core::time::TimeZone;
 
@@ -16,14 +16,22 @@ use crate::app::{Context, ScreenId};
 use crate::cli::Cli;
 use crate::screens::placeholder::PlaceholderScreen;
 
+const STARTUP_EXIT_CODE: u8 = 2;
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            drop(writeln!(io::stderr(), "error: {err:#}"));
-            ExitCode::FAILURE
-        }
+        Err(err) => match err.downcast_ref::<AwsError>() {
+            Some(aws) if aws.kind == AwsErrorKind::Credentials => {
+                drop(writeln!(io::stderr(), "error: {}", aws.message));
+                ExitCode::from(STARTUP_EXIT_CODE)
+            }
+            _ => {
+                drop(writeln!(io::stderr(), "error: {err:#}"));
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 

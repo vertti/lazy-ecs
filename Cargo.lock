@@ -1807,6 +1807,7 @@ dependencies = [
  "aws-sdk-cloudwatch",
  "aws-sdk-cloudwatchlogs",
  "aws-sdk-ecs",
+ "aws-smithy-http-client",
  "aws-smithy-mocks",
  "futures-util",
  "lazy-ecs-core",
