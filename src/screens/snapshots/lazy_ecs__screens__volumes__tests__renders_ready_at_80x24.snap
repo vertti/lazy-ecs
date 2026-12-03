@@ -1,8 +1,0 @@
----
-source: src/screens/volumes.rs
-expression: "render(&mut ready(), 80, 24)"
----
-Volume           Container path           Mode  Host path
-data             /var/lib/app             RW    /mnt/data
-config           /etc/app                 RO    N/A
-scratch          /tmp/scratch             RW    N/A

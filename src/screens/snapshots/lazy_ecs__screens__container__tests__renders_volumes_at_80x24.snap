@@ -1,0 +1,12 @@
+---
+source: src/screens/container.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Volume mounts for container 'web':
+Volume: data → /var/lib/app (RW)
+  Host path: /mnt/data
+Volume: config → /etc/app (RO)
+  Host path: N/A
+Volume: scratch → /tmp/scratch (RW)
+  Host path: N/A
+Total: 3 volume mounts

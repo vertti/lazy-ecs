@@ -1,5 +1,0 @@
----
-source: src/screens/env.rs
-expression: "render(&mut screen(&[]), 80, 24)"
----
-No environment variables found for container 'web'
