@@ -6,6 +6,7 @@ edition.workspace = true
 include = ["/src/**"]
 keywords.workspace = true
 license.workspace = true
+license-file = "../../LICENSE"
 readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true

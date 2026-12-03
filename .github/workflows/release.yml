@@ -46,6 +46,11 @@ jobs:
           cache: false
           install_args: "rust cargo-nextest"
       - run: cargo nextest run --locked --workspace
+      - name: Check that every crate package lists LICENSE
+        run: |
+          for crate in lazy-ecs-core lazy-ecs-aws lazy-ecs; do
+            cargo package --list --locked -p "$crate" | grep -qx LICENSE
+          done
       - name: Check that the three crates package and build
         run: cargo publish --workspace --dry-run --locked
 
@@ -131,15 +136,21 @@ jobs:
             echo "over budget" >&2
             exit 1
           fi
+      - name: Check that the musl binary is static
+        if: contains(matrix.target, 'linux-musl')
+        run: scripts/release/check-static.sh "target/$TARGET/release/lazy-ecs"
+      - name: Run the binary
+        run: |
+          bin="target/$TARGET/release/lazy-ecs"
+          if [ -f "$bin.exe" ]; then bin="$bin.exe"; fi
+          "$bin" --version
       - name: Package
         run: scripts/release/package.sh "$TARGET" dist
-      - name: Build the wheel
-        working-directory: packaging/pypi
+      - name: Build the wheel and check its LICENSE and binary
         run: |
-          # COMPAT is deliberately unquoted: it holds zero or more platform tags.
+          # COMPAT holds zero or more platform tags, so it is deliberately unquoted.
           # shellcheck disable=SC2086
-          uvx --from maturin==1.16.0 maturin build --release --locked --target "$TARGET" ${COMPAT:+--compatibility $COMPAT} --auditwheel skip -o ../../wheels
-          ls -l ../../wheels
+          scripts/release/build-wheel.sh "$TARGET" wheels $COMPAT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archive-${{ matrix.target }}
@@ -171,11 +182,11 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Create the release
-        run: |
-          flags=()
-          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" dist/*.tar.gz dist/*.zip dist/*.sha256 --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
+        run: scripts/release/create-release.sh "$TAG" dist
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -223,6 +234,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
+          skip-existing: true
 
   docker:
     needs: [build, release]
@@ -259,6 +271,19 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=raw,value=latest,enable={{is_default_branch}}
+      - name: Build the amd64 image for a smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: lazy-ecs:smoke
+      - name: Run the image
+        run: |
+          out=$(docker run --rm lazy-ecs:smoke --version)
+          echo "$out"
+          [[ "$out" == lazy-ecs* ]]
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -308,10 +333,16 @@ jobs:
         run: |
           mkdir -p Formula
           cp ../tap/lazy-ecs.rb Formula/lazy-ecs.rb
+          git add Formula/lazy-ecs.rb
+          if git diff --cached --quiet; then
+            echo "the formula is already current"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/lazy-ecs.rb
           git commit -m "Update lazy-ecs to $VERSION"
-          git push "https://x-access-token:${TAP_TOKEN}@github.com/vertti/homebrew-lazy-ecs.git" HEAD:main
+          git push https://github.com/vertti/homebrew-lazy-ecs.git HEAD:main
         env:
+          GIT_ASKPASS: ${{ github.workspace }}/scripts/release/git-askpass.sh
+          GIT_TERMINAL_PROMPT: "0"
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
