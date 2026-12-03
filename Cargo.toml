@@ -32,6 +32,7 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm",
 serde_json = "1.0"
 thiserror = "2"
 tokio = { version = "1.54", features = ["rt", "macros", "time", "sync"] }
+unicode-segmentation = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -119,6 +120,7 @@ lazy-ecs-core.workspace = true
 open.workspace = true
 ratatui.workspace = true
 tokio.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

@@ -5,8 +5,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use unicode_segmentation::UnicodeSegmentation as _;
 
-const MAX_LINE_CHARS: usize = 2048;
+const MAX_LINE_GRAPHEMES: usize = 2048;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Move {
@@ -35,17 +36,17 @@ fn rows(line: &Line<'static>, width: u16) -> usize {
     paragraph.line_count(width).max(1)
 }
 
-/// Splits a line longer than `MAX_LINE_CHARS` into consecutive lines, keeping each span's style.
+/// Splits a line longer than `MAX_LINE_GRAPHEMES` into consecutive lines on grapheme boundaries, keeping each span's style.
 fn split_line(line: Line<'static>) -> Vec<Line<'static>> {
     let total = line.spans.iter().fold(0_usize, |sum, span| {
-        sum.saturating_add(span.content.chars().count())
+        sum.saturating_add(span.content.graphemes(true).count())
     });
-    if total <= MAX_LINE_CHARS {
+    if total <= MAX_LINE_GRAPHEMES {
         return vec![line];
     }
     let mut pieces = Vec::new();
     let mut current: Vec<Span<'static>> = Vec::new();
-    let mut room = MAX_LINE_CHARS;
+    let mut room = MAX_LINE_GRAPHEMES;
     let flush = |current: &mut Vec<Span<'static>>, pieces: &mut Vec<Line<'static>>| {
         let mut piece = Line::from(std::mem::take(current)).style(line.style);
         piece.alignment = line.alignment;
@@ -56,11 +57,11 @@ fn split_line(line: Line<'static>) -> Vec<Line<'static>> {
         loop {
             if room == 0 {
                 flush(&mut current, &mut pieces);
-                room = MAX_LINE_CHARS;
+                room = MAX_LINE_GRAPHEMES;
             }
-            let Some((cut, _)) = rest.char_indices().nth(room) else {
+            let Some((cut, _)) = rest.grapheme_indices(true).nth(room) else {
                 current.push(Span::styled(rest.to_owned(), span.style));
-                room = room.saturating_sub(rest.chars().count());
+                room = room.saturating_sub(rest.graphemes(true).count());
                 break;
             };
             let Some((head, tail)) = rest.split_at_checked(cut) else {
@@ -594,7 +595,11 @@ mod tests {
         pushed(&mut view, 1, 9_999);
         view.push(Line::from("a".repeat(700_000)));
         view.push(Line::from("TAIL"));
-        assert!(view.lines.iter().all(|line| line.width() <= MAX_LINE_CHARS));
+        assert!(
+            view.lines
+                .iter()
+                .all(|line| line.width() <= MAX_LINE_GRAPHEMES)
+        );
         let rendered = render(&mut view, 10, 3);
         assert_eq!(last_row(&rendered), "TAIL");
         assert!(view.is_following());
@@ -640,6 +645,34 @@ mod tests {
         let view = TextView::new(vec![line]);
         assert_eq!(view.lines.len(), 2);
         assert_eq!(stored_text(&view).concat(), text);
+    }
+
+    #[test]
+    fn a_combining_mark_stays_with_its_base_at_the_split_point() {
+        let text = format!("{}e\u{301}TAIL", "a".repeat(2_047));
+        let mut view = TextView::new(vec![Line::from(text)]);
+        let rendered = render(&mut view, 80, 40);
+        let flat: String = rendered.lines().collect();
+        assert!(flat.contains("e\u{301}TAIL"), "{flat}");
+    }
+
+    #[test]
+    fn a_zwj_sequence_across_the_limit_stays_in_one_stored_line() {
+        let emoji = "\u{1F469}\u{200D}\u{1F4BB}";
+        for padding in [2_045, 2_046, 2_047, 2_048] {
+            let text = format!("{}{emoji}tail", "a".repeat(padding));
+            let view = TextView::new(vec![Line::from(text.clone())]);
+            let stored = stored_text(&view);
+            assert_eq!(stored.concat(), text, "{padding}");
+            for piece in &stored {
+                assert!(!piece.starts_with('\u{200D}'), "{padding}");
+                assert!(!piece.ends_with('\u{200D}'), "{padding}");
+                assert!(
+                    piece.contains(emoji) || !piece.contains('\u{200D}'),
+                    "{padding}"
+                );
+            }
+        }
     }
 
     #[test]
