@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "lazy-ecs"
-version = "0.0.0-dev"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1801,7 +1801,7 @@ dependencies = [
 
 [[package]]
 name = "lazy-ecs-aws"
-version = "0.0.0-dev"
+version = "1.0.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -1817,7 +1817,7 @@ dependencies = [
 
 [[package]]
 name = "lazy-ecs-core"
-version = "0.0.0-dev"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "serde_json",
