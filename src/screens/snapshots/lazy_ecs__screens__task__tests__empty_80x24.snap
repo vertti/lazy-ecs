@@ -9,7 +9,8 @@ Version: ✗ Outdated version
 Created: 2024-03-10 12:34:56 +00:00
 Started: 2024-03-10 12:35:00 +00:00
 No containers found
-> [h] Show task history and failures
+> [d] Show task details
+  [h] Show task history and failures
   [c] Compare task definitions
   [o] Open in AWS console
   [s] Stop task

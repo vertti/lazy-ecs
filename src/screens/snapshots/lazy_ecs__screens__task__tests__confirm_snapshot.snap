@@ -21,6 +21,7 @@ sidecar  C│Stop task                                                 │:1.2.3
   Show sec│[ Yes (y) ]  [ No (n) ]                                   │
   Show por└──────────────────────────────────────────────────────────┘
   Show volume mounts for 'sidecar'
+  [d] Show task details
   [h] Show task history and failures
   [c] Compare task definitions
   [o] Open in AWS console

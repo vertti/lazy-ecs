@@ -21,6 +21,7 @@ sidecar  CPU N/A  Memory 128 (soft)  registry.example.com/team/sidecar:1.2.3
   Show secrets for 'sidecar'
   Show port mappings for 'sidecar'
   Show volume mounts for 'sidecar'
+  [d] Show task details
   [h] Show task history and failures
   [c] Compare task definitions
   [o] Open in AWS console

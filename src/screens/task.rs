@@ -12,6 +12,7 @@ use super::compare::CompareScreen;
 use super::container::{self, ContainerView};
 use super::history::HistoryScreen;
 use super::logs::LogsScreen;
+use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
@@ -32,6 +33,7 @@ enum ContainerAction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Choice {
+    Details,
     History,
     Compare,
     OpenConsole,
@@ -62,6 +64,7 @@ impl TaskScreen {
     pub(crate) fn new(id: ScreenId, cluster: String, service: String, task_arn: String) -> Self {
         let action = |key, label, value| Action { key, label, value };
         let actions = vec![
+            action('d', "Show task details", Choice::Details),
             action('h', "Show task history and failures", Choice::History),
             action('c', "Compare task definitions", Choice::Compare),
             action('o', "Open in AWS console", Choice::OpenConsole),
@@ -172,8 +175,14 @@ impl TaskScreen {
         }
     }
 
-    fn choose(&mut self, choice: Choice, definition: &TaskDefinition, ctx: &Context) -> Outcome {
+    fn choose(&mut self, choice: Choice, loaded: &Loaded, ctx: &Context) -> Outcome {
+        let definition = &loaded.definition;
         match choice {
+            Choice::Details => Outcome::push(Box::new(TextScreen::fixed(
+                ScreenId::next(),
+                format!("{} details", short_task_id(&self.task_arn)),
+                loaded.lines.clone(),
+            ))),
             Choice::History => Outcome::push(Box::new(HistoryScreen::new(
                 ScreenId::next(),
                 self.cluster.clone(),
@@ -186,6 +195,7 @@ impl TaskScreen {
             Choice::OpenConsole => Outcome::effects(vec![Effect::OpenUrl(
                 console_url::build_task_url(&ctx.region, &self.cluster, &self.task_arn),
             )]),
+            Choice::Stop if self.stopping => Outcome::default(),
             Choice::Stop => {
                 let target = format!(
                     "{} in service {}",
@@ -327,6 +337,7 @@ impl Screen for TaskScreen {
     fn hints(&self) -> Vec<Hint> {
         vec![
             hint("enter", "open"),
+            hint("d", "details"),
             hint("h", "history"),
             hint("c", "compare"),
             hint("o", "console"),
@@ -352,18 +363,18 @@ impl Screen for TaskScreen {
             return self.on_confirm_key(key);
         }
         let reload = key.code == KeyCode::Char('r');
-        let definition = match &self.load {
+        let loaded = match &self.load {
             Load::Failed(_) if reload => return Outcome::effects(self.request()),
             Load::Loading | Load::Failed(_) => return Outcome::default(),
             Load::Ready(_) if reload && !self.menu.is_filtering() => {
                 return Outcome::effects(self.request());
             }
-            Load::Ready(loaded) => loaded.definition.clone(),
+            Load::Ready(loaded) => loaded.clone(),
         };
         let Some(choice) = self.menu.on_key(key) else {
             return Outcome::default();
         };
-        self.choose(choice, &definition, ctx)
+        self.choose(choice, &loaded, ctx)
     }
 
     fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome {
@@ -837,6 +848,83 @@ mod tests {
             ))]
         );
         assert!(matches!(outcome.nav, Nav::Stay));
+    }
+
+    fn eight_containers() -> TaskDefinition {
+        definition(
+            (1..=8)
+                .map(|n| container(&format!("c{n}"), Some(256), Some(512), None))
+                .collect(),
+        )
+    }
+
+    fn open_details(screen: &mut TaskScreen, enter_on_row: bool) -> Box<dyn Screen> {
+        let outcome = if enter_on_row {
+            let rows = screen.menu.item_count();
+            for _ in 0..rows {
+                press(screen, KeyCode::Down);
+            }
+            press(screen, KeyCode::Enter)
+        } else {
+            press(screen, KeyCode::Char('d'))
+        };
+        let Nav::Push(pushed) = outcome.nav else {
+            panic!("details pushed nothing");
+        };
+        pushed
+    }
+
+    #[test]
+    fn d_and_enter_on_the_entry_open_the_details_screen() {
+        for enter_on_row in [false, true] {
+            let mut screen = loaded();
+            let pushed = open_details(&mut screen, enter_on_row);
+            assert_eq!(pushed.title(), "abc123de details", "{enter_on_row}");
+        }
+    }
+
+    #[test]
+    fn the_details_screen_reaches_the_last_container_image() {
+        for (definition, last) in [
+            (two_containers(), "sidecar:1.2.3"),
+            (eight_containers(), "team/c8:1.2.3"),
+        ] {
+            let mut screen = loaded_with(definition, DEFINITION_ARN);
+            let mut pushed = open_details(&mut screen, false);
+            pushed.on_key(key(KeyCode::End), &test_context());
+            let rendered = render(pushed.as_mut(), 40, 10);
+            assert!(rendered.contains(last), "{last}: {rendered}");
+        }
+    }
+
+    #[test]
+    fn a_second_stop_is_ignored_while_the_first_is_pending() {
+        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        assert!(screen.is_busy());
+        assert_eq!(press(&mut screen, KeyCode::Char('s')).effects, Vec::new());
+        assert!(!screen.wants_text_input());
+        assert_eq!(press(&mut screen, KeyCode::Char('y')).effects, Vec::new());
+        let rows = screen.menu.item_count();
+        for _ in 0..rows.saturating_add(4) {
+            press(&mut screen, KeyCode::Down);
+        }
+        let outcome = press(&mut screen, KeyCode::Enter);
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(!screen.wants_text_input());
+    }
+
+    #[test]
+    fn stop_works_again_after_the_response() {
+        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        screen.on_response(Response::StopTask(Ok(())), &test_context());
+        press(&mut screen, KeyCode::Char('s'));
+        assert!(screen.wants_text_input());
+    }
+
+    #[test]
+    fn other_actions_work_while_a_stop_is_pending() {
+        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        assert!(pushes(&press(&mut screen, KeyCode::Char('h'))));
     }
 
     #[test]
