@@ -1,0 +1,11 @@
+---
+source: src/screens/container.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Environment variables for container 'web':
+API_KEY=line one
+line two end
+DATABASE_URL=postgres://db.internal:5432/app?sslmode=require&application_name=we
+b-service-with-a-long-name
+ZONE=eu-west-1
+Total: 3 environment variables
