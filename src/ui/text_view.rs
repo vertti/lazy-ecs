@@ -3,8 +3,10 @@ use std::collections::VecDeque;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+
+const MAX_LINE_CHARS: usize = 2048;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Move {
@@ -33,10 +35,52 @@ fn rows(line: &Line<'static>, width: u16) -> usize {
     paragraph.line_count(width).max(1)
 }
 
+/// Splits a line longer than `MAX_LINE_CHARS` into consecutive lines, keeping each span's style.
+fn split_line(line: Line<'static>) -> Vec<Line<'static>> {
+    let total = line.spans.iter().fold(0_usize, |sum, span| {
+        sum.saturating_add(span.content.chars().count())
+    });
+    if total <= MAX_LINE_CHARS {
+        return vec![line];
+    }
+    let mut pieces = Vec::new();
+    let mut current: Vec<Span<'static>> = Vec::new();
+    let mut room = MAX_LINE_CHARS;
+    let flush = |current: &mut Vec<Span<'static>>, pieces: &mut Vec<Line<'static>>| {
+        let mut piece = Line::from(std::mem::take(current)).style(line.style);
+        piece.alignment = line.alignment;
+        pieces.push(piece);
+    };
+    for span in &line.spans {
+        let mut rest: &str = span.content.as_ref();
+        loop {
+            if room == 0 {
+                flush(&mut current, &mut pieces);
+                room = MAX_LINE_CHARS;
+            }
+            let Some((cut, _)) = rest.char_indices().nth(room) else {
+                current.push(Span::styled(rest.to_owned(), span.style));
+                room = room.saturating_sub(rest.chars().count());
+                break;
+            };
+            let Some((head, tail)) = rest.split_at_checked(cut) else {
+                break;
+            };
+            current.push(Span::styled(head.to_owned(), span.style));
+            room = 0;
+            rest = tail;
+        }
+    }
+    if !current.is_empty() {
+        flush(&mut current, &mut pieces);
+    }
+    pieces
+}
+
 impl TextView {
     pub(crate) fn new(lines: Vec<Line<'static>>) -> Self {
         Self {
-            lines: lines.into(),
+            lines: lines.into_iter().flat_map(split_line).collect(),
             cap: usize::MAX,
             top: 0,
             skip: 0,
@@ -54,15 +98,21 @@ impl TextView {
     }
 
     pub(crate) fn push(&mut self, line: Line<'static>) {
-        self.lines.push_back(line);
-        if self.lines.len() > self.cap {
-            self.lines.pop_front();
-            if !self.following {
-                if self.top == 0 {
-                    self.skip = 0;
-                }
-                self.top = self.top.saturating_sub(1);
+        for stored in split_line(line) {
+            self.lines.push_back(stored);
+            if self.lines.len() > self.cap {
+                self.drop_oldest();
             }
+        }
+    }
+
+    fn drop_oldest(&mut self) {
+        self.lines.pop_front();
+        if !self.following {
+            if self.top == 0 {
+                self.skip = 0;
+            }
+            self.top = self.top.saturating_sub(1);
         }
     }
 
@@ -200,6 +250,7 @@ mod tests {
 
     use super::*;
     use crate::ui::testing::{key, render_frame};
+    use crate::ui::theme;
 
     fn numbered(count: usize) -> TextView {
         TextView::new(
@@ -531,6 +582,92 @@ mod tests {
             tail.on_key(key(KeyCode::Up));
             render(&mut tail, width, height);
         }
+    }
+
+    fn stored_text(view: &TextView) -> Vec<String> {
+        view.lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn a_huge_line_is_bounded_and_the_tail_after_it_is_reachable() {
+        let mut view = TextView::tail(10_000);
+        pushed(&mut view, 1, 9_999);
+        view.push(Line::from("a".repeat(700_000)));
+        view.push(Line::from("TAIL"));
+        assert!(view.lines.iter().all(|line| line.width() <= MAX_LINE_CHARS));
+        let rendered = render(&mut view, 10, 3);
+        assert_eq!(last_row(&rendered), "TAIL");
+        assert!(view.is_following());
+        press(&mut view, KeyCode::Home);
+        let rendered = render(&mut view, 10, 3);
+        assert_eq!(first_row(&rendered), "line 343");
+        assert!(!view.is_following());
+    }
+
+    #[test]
+    fn the_start_of_a_huge_line_is_reachable_after_home() {
+        let mut view = TextView::new(vec![Line::from(format!("START{}END", "a".repeat(700_000)))]);
+        render(&mut view, 10, 3);
+        press(&mut view, KeyCode::End);
+        assert_eq!(last_row(&render(&mut view, 10, 3)), "aaaaaaaEND");
+        press(&mut view, KeyCode::Home);
+        assert_eq!(first_row(&render(&mut view, 10, 3)), "STARTaaaaa");
+    }
+
+    #[test]
+    fn a_styled_line_keeps_both_styles_and_every_character_in_order() {
+        let first = Span::styled("x".repeat(2_500), theme::ERROR);
+        let second = Span::styled("y".repeat(2_500), theme::INFO);
+        let view = TextView::new(vec![Line::from(vec![first, second])]);
+        assert_eq!(view.lines.len(), 3);
+        let spans: Vec<&Span<'static>> = view.lines.iter().flat_map(|line| &line.spans).collect();
+        let text: String = spans.iter().map(|span| span.content.as_ref()).collect();
+        assert_eq!(text, format!("{}{}", "x".repeat(2_500), "y".repeat(2_500)));
+        for span in spans {
+            let expected = if span.content.starts_with('x') {
+                theme::ERROR
+            } else {
+                theme::INFO
+            };
+            assert_eq!(span.style, expected);
+        }
+    }
+
+    #[test]
+    fn a_line_of_exactly_the_limit_is_stored_unchanged() {
+        let line = Line::from(vec![
+            Span::raw("a".repeat(1_000)),
+            Span::raw("b".repeat(1_048)),
+        ]);
+        let view = TextView::new(vec![line.clone()]);
+        assert_eq!(view.lines, VecDeque::from(vec![line]));
+        let over = TextView::new(vec![Line::from("a".repeat(2_049))]);
+        assert_eq!(over.lines.len(), 2);
+    }
+
+    #[test]
+    fn splitting_never_breaks_multi_byte_or_wide_characters() {
+        for unit in ["é", "日", "a日é"] {
+            let text = unit.repeat(3_000);
+            let mut tail = TextView::tail(100);
+            tail.push(Line::from(text.clone()));
+            let view = TextView::new(vec![Line::from(text.clone())]);
+            for stored in [&tail, &view] {
+                assert_eq!(stored_text(stored).concat(), text, "{unit}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_pushed_line_counts_once_per_stored_line_against_the_cap() {
+        let mut view = TextView::tail(10);
+        pushed(&mut view, 1, 9);
+        view.push(Line::from("z".repeat(5_000)));
+        assert_eq!(view.lines.len(), 10);
+        assert_eq!(
+            view.lines.front().map(ToString::to_string),
+            Some("line 3".to_owned())
+        );
     }
 
     #[test]

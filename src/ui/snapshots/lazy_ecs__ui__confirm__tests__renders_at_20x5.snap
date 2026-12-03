@@ -2,8 +2,4 @@
 source: src/ui/confirm.rs
 expression: "render(20, 5)"
 ---
-┌ Confirm ─────────┐
-│Force new         │
-│deployment        │
-│Target:  web-api  │
-└──────────────────┘
+Enlarge the terminal

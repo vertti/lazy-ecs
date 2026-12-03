@@ -24,6 +24,7 @@ pub(crate) struct Confirm {
     region: String,
     note: Option<String>,
     focus: Answer,
+    fits: bool,
 }
 
 impl Confirm {
@@ -38,6 +39,7 @@ impl Confirm {
             region: ctx.region.clone(),
             note: None,
             focus: Answer::No,
+            fits: false,
         }
     }
 
@@ -46,11 +48,18 @@ impl Confirm {
         self
     }
 
+    const fn affirm(&self) -> Option<Answer> {
+        if self.fits { Some(Answer::Yes) } else { None }
+    }
+
     pub(crate) const fn on_key(&mut self, key: KeyEvent) -> Option<Answer> {
         match key.code {
-            KeyCode::Char('y' | 'Y') => Some(Answer::Yes),
+            KeyCode::Char('y' | 'Y') => self.affirm(),
             KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(Answer::No),
-            KeyCode::Enter => Some(self.focus),
+            KeyCode::Enter => match self.focus {
+                Answer::Yes => self.affirm(),
+                Answer::No => Some(Answer::No),
+            },
             KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::Char('h' | 'l') => {
                 self.focus = match self.focus {
                     Answer::Yes => Answer::No,
@@ -91,11 +100,16 @@ impl Confirm {
         lines
     }
 
-    pub(crate) fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
+    pub(crate) fn draw(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let paragraph = Paragraph::new(self.lines()).wrap(Wrap { trim: false });
         let inner_width = area.width.min(MAX_WIDTH).saturating_sub(2);
         let rows = paragraph.line_count(inner_width.max(1));
         let height = u16::try_from(rows.saturating_add(2)).unwrap_or(u16::MAX);
+        self.fits = !area.is_empty() && height <= area.height;
+        if !self.fits {
+            frame.render_widget(Paragraph::new("Enlarge the terminal to confirm"), area);
+            return;
+        }
         let popup = area.centered(Constraint::Max(MAX_WIDTH), Constraint::Max(height));
         frame.render_widget(Clear, popup);
         let block = Block::bordered().title(" Confirm ");
@@ -108,12 +122,66 @@ mod tests {
     use super::*;
     use crate::ui::testing::{key, render_frame, test_context};
 
-    fn confirm() -> Confirm {
+    fn unseen() -> Confirm {
         Confirm::new(
             "Force new deployment",
             "web-api in cluster production",
             &test_context(),
         )
+    }
+
+    fn drawn_at(dialog: &mut Confirm, width: u16, height: u16) {
+        render_frame(width, height, |frame| dialog.draw(frame, frame.area()));
+    }
+
+    fn confirm() -> Confirm {
+        let mut dialog = unseen();
+        drawn_at(&mut dialog, 80, 24);
+        dialog
+    }
+
+    #[test]
+    fn a_dialog_that_was_never_drawn_refuses_yes() {
+        let mut dialog = unseen();
+        assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), None);
+        assert_eq!(dialog.on_key(key(KeyCode::Char('n'))), Some(Answer::No));
+    }
+
+    #[test]
+    fn a_clipped_dialog_refuses_yes_but_still_answers_no() {
+        let mut dialog = unseen();
+        drawn_at(&mut dialog, 20, 5);
+        assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), None);
+        assert_eq!(dialog.on_key(key(KeyCode::Char('Y'))), None);
+        dialog.on_key(key(KeyCode::Tab));
+        assert_eq!(dialog.on_key(key(KeyCode::Enter)), None);
+        assert_eq!(dialog.on_key(key(KeyCode::Char('n'))), Some(Answer::No));
+        assert_eq!(dialog.on_key(key(KeyCode::Char('N'))), Some(Answer::No));
+        assert_eq!(dialog.on_key(key(KeyCode::Esc)), Some(Answer::No));
+    }
+
+    #[test]
+    fn shrinking_after_focus_moved_to_yes_refuses_enter() {
+        let mut dialog = confirm();
+        dialog.on_key(key(KeyCode::Tab));
+        drawn_at(&mut dialog, 20, 5);
+        assert_eq!(dialog.on_key(key(KeyCode::Enter)), None);
+        drawn_at(&mut dialog, 80, 24);
+        assert_eq!(dialog.on_key(key(KeyCode::Enter)), Some(Answer::Yes));
+    }
+
+    #[test]
+    fn a_clipped_dialog_shows_only_the_resize_prompt() {
+        let mut dialog = unseen();
+        let rendered = render_frame(40, 5, |frame| dialog.draw(frame, frame.area()));
+        assert_eq!(first_line(&rendered), "Enlarge the terminal to confirm");
+        let mut tiny = unseen();
+        render_frame(0, 0, |frame| tiny.draw(frame, frame.area()));
+        render_frame(1, 1, |frame| tiny.draw(frame, frame.area()));
+    }
+
+    fn first_line(text: &str) -> &str {
+        text.lines().next().unwrap_or_default()
     }
 
     #[test]

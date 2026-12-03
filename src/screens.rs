@@ -160,7 +160,7 @@ mod tests {
             ),
             (
                 "Volumes",
-                Box::new(volumes::VolumesScreen::new(id(), container(), Vec::new())),
+                Box::new(volumes::VolumesScreen::new(id(), container(), definition())),
             ),
             (
                 "Logs",

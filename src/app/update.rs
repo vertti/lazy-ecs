@@ -64,13 +64,6 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<Effect> {
-    if let Response::Clusters(Ok(clusters)) = &response
-        && let Some(account) = clusters
-            .first()
-            .and_then(|cluster| arn::account_id(&cluster.arn))
-    {
-        model.context.account_id = Some(account.to_owned());
-    }
     let Some(position) = model
         .screens
         .iter()
@@ -78,6 +71,13 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
     else {
         return Vec::new();
     };
+    if let Response::Clusters(Ok(clusters)) = &response
+        && let Some(account) = clusters
+            .first()
+            .and_then(|cluster| arn::account_id(&cluster.arn))
+    {
+        model.context.account_id = Some(account.to_owned());
+    }
     let is_top = position == model.screens.len().saturating_sub(1);
     let Some(screen) = model.screens.get_mut(position) else {
         return Vec::new();
@@ -396,6 +396,19 @@ mod tests {
         assert_eq!(effects, Vec::new());
         assert_eq!(log.borrow().len(), 0);
         assert_eq!(model.screens.len(), 1);
+    }
+
+    #[test]
+    fn a_clusters_response_for_an_unknown_screen_changes_nothing() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        let before = model.context.clone();
+        let origin = ScreenId::next();
+        let response = cluster_response("arn:aws:ecs:us-east-1:999988887777:cluster/c");
+        let effects = update(&mut model, Msg::Aws { origin, response });
+        assert_eq!(effects, Vec::new());
+        assert_eq!(model.context, before);
+        assert_eq!(model.context.account_id, None);
     }
 
     #[test]

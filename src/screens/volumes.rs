@@ -1,3 +1,3 @@
-use lazy_ecs_core::taskdef::{ContainerDefinition, Volume};
+use lazy_ecs_core::taskdef::{ContainerDefinition, TaskDefinition};
 
-stub_screen!(VolumesScreen, "Volumes", (container: ContainerDefinition, _volumes: Vec<Volume>), container.name);
+stub_screen!(VolumesScreen, "Volumes", (container: ContainerDefinition, _definition: TaskDefinition), container.name);
