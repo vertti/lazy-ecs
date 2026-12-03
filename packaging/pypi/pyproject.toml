@@ -7,7 +7,7 @@ name = "lazy-ecs"
 description = "A fast terminal UI for browsing and managing Amazon ECS"
 readme = "../../README.md"
 authors = [{ name = "Janne Sinivirta", email = "janne.sinivirta@gmail.com" }]
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.8"
 keywords = ["aws", "ecs", "cli", "terminal", "tui", "devops", "container", "fargate"]

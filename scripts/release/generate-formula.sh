@@ -35,7 +35,7 @@ class LazyEcs < Formula
   desc "Interactive terminal UI for navigating AWS ECS clusters"
   homepage "https://github.com/vertti/lazy-ecs"
   version "$version"
-  license "MIT"
+  license "Apache-2.0"
 
   on_macos do
     on_arm do
