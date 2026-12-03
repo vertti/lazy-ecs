@@ -84,15 +84,12 @@ Screen constructors, fixed by B1 so parents and children can be written at the s
 ```rust
 ServiceScreen::new(id, cluster: String, service: String)
 TaskScreen::new(id, cluster: String, service: String, task_arn: String)
-EventsScreen::new(id, cluster: String, service: String)
-MetricsScreen::new(id, cluster: String, service: String)
+events::screen(id, cluster: String, service: String) -> TextScreen
+metrics::screen(id, cluster: String, service: String) -> TextScreen
 HistoryScreen::new(id, cluster: String, service: String)
 CompareScreen::new(id, current: TaskDefinition)
-EnvScreen::new(id, container: ContainerDefinition)
-SecretsScreen::new(id, container: ContainerDefinition)
-PortsScreen::new(id, container: ContainerDefinition)
-VolumesScreen::new(id, container: ContainerDefinition, definition: TaskDefinition)
-LogsScreen::new(id, cluster: String, service: String, task_arn: String, container: ContainerDefinition)
+container::screen(id, view: ContainerView, container: &ContainerDefinition, definition: &TaskDefinition) -> TextScreen
+LogsScreen::new(id, cluster: String, task_arn: String, container: ContainerDefinition)
 ```
 
 ### Wave 3
