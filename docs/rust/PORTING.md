@@ -18,31 +18,31 @@ Unit ids refer to [PLAN.md](PLAN.md). Status is `open`, `in progress` or `done`.
 
 | ID  | Feature                                                                                                             | Python source                                  | Unit           | Status |
 | --- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------- | ------ |
-| F01 | `--version`, `--help`, `--profile`                                                                                  | `__init__.py`                                  | A1             | open   |
-| F02 | Startup error when credentials are missing                                                                          | `__init__.py`                                  | A1, B1         | open   |
-| F03 | Cluster list, paginated API                                                                                         | `features/cluster`                             | A2, S1         | open   |
-| F04 | Service list with health and running/desired counts                                                                 | `features/service/service.py`, `core/utils.py` | C2, A2, S1     | open   |
-| F05 | Task list entry: desired-version marker, revision, family, short id, image tags, created time, brief failure reason | `features/task/task.py`                        | C3, A2, S2     | open   |
-| F06 | Task details: ARN, definition, status, version, created, started, container table                                   | `features/task/task.py`, `features/task/ui.py` | C3, A2, S3     | open   |
-| F07 | Back, exit, Esc, shortcut keys                                                                                      | `core/navigation.py`                           | B1             | open   |
-| F08 | Loading indicator                                                                                                   | `core/utils.py`                                | B1             | open   |
-| F09 | Open cluster, service or task in the AWS console                                                                    | `core/aws_console.py`, `ui.py`                 | C1, S1, S2, S3 | open   |
-| F10 | Service events: newest first, 20 shown, categorised as deployment, scaling, failure or other                        | `features/service`                             | C2, S4         | open   |
-| F11 | Service metrics: CPU and memory, current, average, peak and low over one hour                                       | `features/service/metrics.py`                  | C6, A4, S4     | open   |
-| F12 | Force new deployment with confirmation                                                                              | `features/service/actions.py`, `ui.py`         | A4, S2         | open   |
-| F13 | Task history: running plus up to 50 stopped, 10 shown, summary counts, failure analysis                             | `features/task/task.py`, `ui.py`               | C3, A2, S5     | open   |
-| F14 | Failure analysis rules: exit codes 1, 137, 139, 143, OOM, stop codes                                                | `features/task/task.py`                        | C3             | open   |
-| F15 | Task definition comparison: revision picker, structured diff                                                        | `features/task/comparison.py`, `ui.py`         | C4, A2, S6     | open   |
-| F16 | Stop task with confirmation                                                                                         | `features/task`                                | A4, S3         | open   |
-| F17 | Container environment variables, sorted                                                                             | `features/container`                           | C5, S7         | open   |
-| F18 | Container secrets: name, source type, display name, never the value                                                 | `features/container/ui.py`                     | C5, S7         | open   |
-| F19 | Container port mappings                                                                                             | `features/container`                           | C5, S7         | open   |
-| F20 | Container volume mounts with host path                                                                              | `features/container`                           | C5, S7         | open   |
-| F21 | Recent logs, 50 events                                                                                              | `features/container`                           | C6, A3, S8     | open   |
-| F22 | Live tail with event de-duplication                                                                                 | `features/container`                           | C6, A3, S8     | open   |
-| F23 | Log filter pattern, clear filter                                                                                    | `features/container/ui.py`                     | A3, S8         | open   |
-| F24 | Log group discovery and ranking when a container has no awslogs configuration                                       | `features/container/container.py`              | C6, A3, S8     | open   |
-| F25 | Lists longer than 30 items                                                                                          | `core/navigation.py`                           | B1             | open   |
+| F01 | `--version`, `--help`, `--profile`                                                                                  | `__init__.py`                                  | A1             | done   |
+| F02 | Startup error when credentials are missing                                                                          | `__init__.py`                                  | A1, B1         | done   |
+| F03 | Cluster list, paginated API                                                                                         | `features/cluster`                             | A2, S1         | done   |
+| F04 | Service list with health and running/desired counts                                                                 | `features/service/service.py`, `core/utils.py` | C2, A2, S1     | done   |
+| F05 | Task list entry: desired-version marker, revision, family, short id, image tags, created time, brief failure reason | `features/task/task.py`                        | C3, A2, S2     | done   |
+| F06 | Task details: ARN, definition, status, version, created, started, container table                                   | `features/task/task.py`, `features/task/ui.py` | C3, A2, S3     | done   |
+| F07 | Back, exit, Esc, shortcut keys                                                                                      | `core/navigation.py`                           | B1             | done   |
+| F08 | Loading indicator                                                                                                   | `core/utils.py`                                | B1             | done   |
+| F09 | Open cluster, service or task in the AWS console                                                                    | `core/aws_console.py`, `ui.py`                 | C1, S1, S2, S3 | done   |
+| F10 | Service events: newest first, 20 shown, categorised as deployment, scaling, failure or other                        | `features/service`                             | C2, S4         | done   |
+| F11 | Service metrics: CPU and memory, current, average, peak and low over one hour                                       | `features/service/metrics.py`                  | C6, A4, S4     | done   |
+| F12 | Force new deployment with confirmation                                                                              | `features/service/actions.py`, `ui.py`         | A4, S2         | done   |
+| F13 | Task history: running plus up to 50 stopped, 10 shown, summary counts, failure analysis                             | `features/task/task.py`, `ui.py`               | C3, A2, S5     | done   |
+| F14 | Failure analysis rules: exit codes 1, 137, 139, 143, OOM, stop codes                                                | `features/task/task.py`                        | C3             | done   |
+| F15 | Task definition comparison: revision picker, structured diff                                                        | `features/task/comparison.py`, `ui.py`         | C4, A2, S6     | done   |
+| F16 | Stop task with confirmation                                                                                         | `features/task`                                | A4, S3         | done   |
+| F17 | Container environment variables, sorted                                                                             | `features/container`                           | C5, S7         | done   |
+| F18 | Container secrets: name, source type, display name, never the value                                                 | `features/container/ui.py`                     | C5, S7         | done   |
+| F19 | Container port mappings                                                                                             | `features/container`                           | C5, S7         | done   |
+| F20 | Container volume mounts with host path                                                                              | `features/container`                           | C5, S7         | done   |
+| F21 | Recent logs, 50 events                                                                                              | `features/container`                           | C6, A3, S8     | done   |
+| F22 | Live tail with event de-duplication                                                                                 | `features/container`                           | C6, A3, S8     | done   |
+| F23 | Log filter pattern, clear filter                                                                                    | `features/container/ui.py`                     | A3, S8         | done   |
+| F24 | Log group discovery and ranking when a container has no awslogs configuration                                       | `features/container/container.py`              | C6, A3, S8     | done   |
+| F25 | Lists longer than 30 items                                                                                          | `core/navigation.py`                           | B1             | done   |
 
 ## Intended differences
 
