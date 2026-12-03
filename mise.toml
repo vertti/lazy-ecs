@@ -95,7 +95,7 @@ uvx --from "moto[server]==5.2.6" moto_server -H 127.0.0.1 -p "$port" >"$log" 2>&
 server=$!
 trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; rm -f "$log"' EXIT
 ready=
-for _ in $(seq 1 120); do
+for _ in $(seq 1 600); do
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then ready=1; break; fi
   sleep 0.5
 done
