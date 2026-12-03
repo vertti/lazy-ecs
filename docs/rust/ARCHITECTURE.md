@@ -144,7 +144,7 @@ pub struct Context {
 }
 
 pub struct Outcome { pub nav: Nav, pub effects: Vec<Effect>, pub status: Option<String> }
-pub enum Nav { Stay, Push(Box<dyn Screen>), Pop, Quit }
+pub enum Nav { Stay, Push(Box<dyn Screen>), Pop }
 ```
 
 `Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line, a tick counter and whether the help overlay is open. A screen sets the status line by returning `status` in its `Outcome`, the runtime sets it with `Msg::Status` (a browser that would not open), and the next key press clears it. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
