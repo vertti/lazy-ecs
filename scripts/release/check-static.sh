@@ -5,13 +5,15 @@ set -euo pipefail
 
 bin="${1:?usage: check-static.sh <elf-binary>}"
 
-if readelf -lW "$bin" | grep -q INTERP; then
+headers=$(readelf -lW "$bin")
+dynamic=$(readelf -dW "$bin")
+
+if grep -q INTERP <<<"$headers"; then
   echo "$bin has a program interpreter" >&2
   exit 1
 fi
-if readelf -dW "$bin" | grep -q NEEDED; then
+if grep NEEDED <<<"$dynamic" >&2; then
   echo "$bin has NEEDED entries" >&2
-  readelf -dW "$bin" | grep NEEDED >&2
   exit 1
 fi
 echo "$bin is static"

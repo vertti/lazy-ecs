@@ -8,10 +8,11 @@ tag="${1:?usage: create-release.sh <tag> <dist-dir>}"
 dist="${2:?usage: create-release.sh <tag> <dist-dir>}"
 here="$(dirname "$0")"
 
+listing=$("$here/collect-assets.sh" "$dist")
 assets=()
 while IFS= read -r asset; do
   assets+=("$asset")
-done < <("$here/collect-assets.sh" "$dist")
+done <<<"$listing"
 
 if state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
   if [ "$state" = "false" ]; then
@@ -20,7 +21,7 @@ if state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --j
   fi
   echo "release $tag is a draft, deleting it"
   gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
-elif [[ "$state" != *"not found"* ]]; then
+elif [ "$state" != "release not found" ]; then
   echo "$state" >&2
   exit 1
 fi
