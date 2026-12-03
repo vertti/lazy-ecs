@@ -1,6 +1,2 @@
-[files]
-# The Python app is excluded until cutover; it is not checked today.
-extend-exclude = ["src/lazy_ecs/", "tests/**/*.py", "uv.lock", "demo/", "images/"]
-
 [default.extend-words]
 ratatui = "ratatui"
