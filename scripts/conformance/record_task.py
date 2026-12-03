@@ -106,6 +106,7 @@ TASKS: list[dict[str, Any]] = [
     task(containers=[], stopCode=None, stoppedReason="Essential container in task exited"),
     task(containers=[], stopCode="UserInitiated", stoppedReason=None),
     task(lastStatus="RUNNING", containers=[container(exitCode=1)], stopCode="UserInitiated"),
+    task(containers=[container(exitCode=1)], stopCode="EssentialContainerExited", stoppedReason="Essential container in task exited"),
     task(taskArn="arn:aws:ecs:us-east-1:123456789012:task/cluster/short"),
     task(taskArn="arn:aws:ecs:us-east-1:123456789012:task/cluster/タスクタスクタスクタスク"),
     task(taskArn="just-an-id"),

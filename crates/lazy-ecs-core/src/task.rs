@@ -588,6 +588,19 @@ mod tests {
     }
 
     #[test]
+    fn failed_container_exit_code_wins_over_the_stop_code_in_the_brief_reason() {
+        let mut essential = stopped(
+            Some("EssentialContainerExited"),
+            Some("Essential container in task exited"),
+        );
+        essential.containers = vec![container(Some(1), None)];
+        assert_eq!(
+            brief_failure_reason(&essential).as_deref(),
+            Some("app error")
+        );
+    }
+
+    #[test]
     fn running_task_has_no_failure_reason_even_with_a_failed_container() {
         let running = task("RUNNING", vec![container(Some(137), None)]);
         assert_eq!(brief_failure_reason(&running), None);
