@@ -28,10 +28,8 @@ pub(crate) struct ServiceScreen {
     cluster: String,
     service: String,
     page: ListPage<Choice>,
-    tasks: Option<Vec<Task>>,
-    service_loaded: bool,
-    desired_task_definition: Option<String>,
-    failed: bool,
+    tasks: Option<Result<Vec<Task>, String>>,
+    desired: Option<Result<Option<String>, String>>,
     confirm: Option<Confirm>,
 }
 
@@ -51,9 +49,7 @@ impl ServiceScreen {
             service,
             page: ListPage::new(Menu::new(&empty, actions)),
             tasks: None,
-            service_loaded: false,
-            desired_task_definition: None,
-            failed: false,
+            desired: None,
             confirm: None,
         }
     }
@@ -61,9 +57,7 @@ impl ServiceScreen {
     fn request(&mut self) -> Vec<Effect> {
         self.page.start_loading();
         self.tasks = None;
-        self.service_loaded = false;
-        self.desired_task_definition = None;
-        self.failed = false;
+        self.desired = None;
         vec![
             self.aws(Request::Tasks {
                 cluster: self.cluster.clone(),
@@ -83,26 +77,22 @@ impl ServiceScreen {
         }
     }
 
-    fn fail(&mut self, message: String) {
-        if !self.failed {
-            self.failed = true;
-            self.page.failed(message);
-        }
-    }
-
     fn settle(&mut self, ctx: &Context) {
-        if self.failed {
-            return;
-        }
-        let Some(tasks) = self.tasks.as_ref().filter(|_| self.service_loaded) else {
+        let (Some(tasks), Some(desired)) = (&self.tasks, &self.desired) else {
             return;
         };
-        let desired = self.desired_task_definition.as_deref();
-        let items = tasks
-            .iter()
-            .map(|task| task_item(task_list_entry(task, desired, &ctx.time_zone)))
-            .collect();
-        self.page.ready(items);
+        match (tasks, desired) {
+            (Ok(tasks), Ok(desired)) => {
+                let items = tasks
+                    .iter()
+                    .map(|task| {
+                        task_item(task_list_entry(task, desired.as_deref(), &ctx.time_zone))
+                    })
+                    .collect();
+                self.page.ready(items);
+            }
+            (Err(message), _) | (_, Err(message)) => self.page.failed(message.clone()),
+        }
     }
 
     fn choose(&mut self, choice: Choice, ctx: &Context) -> Outcome {
@@ -220,17 +210,18 @@ impl Screen for ServiceScreen {
 
     fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome {
         match response {
-            Response::Tasks(Ok(tasks)) => {
-                self.tasks = Some(tasks);
+            Response::Tasks(result) => {
+                self.tasks = Some(result.map_err(|err| err.message));
                 self.settle(ctx);
             }
-            Response::Service(Ok(service)) => {
-                self.service_loaded = true;
-                self.desired_task_definition =
-                    service.and_then(|service| service.task_definition_arn);
+            Response::Service(result) => {
+                self.desired = Some(
+                    result
+                        .map(|service| service.and_then(|service| service.task_definition_arn))
+                        .map_err(|err| err.message),
+                );
                 self.settle(ctx);
             }
-            Response::Tasks(Err(err)) | Response::Service(Err(err)) => self.fail(err.message),
             Response::ForceNewDeployment(result) => {
                 let service = &self.service;
                 return Outcome::status(match result {
@@ -348,6 +339,7 @@ mod tests {
     fn failed() -> ServiceScreen {
         let mut screen = fresh();
         screen.on_response(Response::Tasks(Err(error())), &test_context());
+        screen.on_response(Response::Service(Ok(Some(service()))), &test_context());
         screen
     }
 
@@ -468,29 +460,59 @@ mod tests {
     }
 
     #[test]
-    fn either_error_is_the_failed_state_and_the_first_message_stays() {
-        for first in [
-            Response::Tasks(Err(error())),
-            Response::Service(Err(error())),
-        ] {
+    fn an_error_waits_for_the_sibling_answer_and_blocks_retry_meanwhile() {
+        let firsts = [
+            (
+                Response::Tasks(Err(error())),
+                Response::Service(Ok(Some(service()))),
+            ),
+            (
+                Response::Service(Err(error())),
+                Response::Tasks(Ok(tasks())),
+            ),
+        ];
+        for (first, second) in firsts {
             let mut screen = fresh();
             screen.on_response(first, &test_context());
+            assert!(screen.is_busy());
+            assert_eq!(press(&mut screen, KeyCode::Char('r')).effects, Vec::new());
+            assert_eq!(screen.page.load(), &Load::Loading);
+            screen.on_response(second, &test_context());
             assert_eq!(
                 screen.page.load(),
                 &Load::Failed("ServiceNotFoundException: Service not found.".to_owned())
             );
-            screen.on_response(Response::Tasks(Ok(tasks())), &test_context());
-            screen.on_response(Response::Service(Ok(Some(service()))), &test_context());
-            assert!(matches!(screen.page.load(), Load::Failed(_)));
         }
+    }
+
+    #[test]
+    fn the_tasks_error_wins_when_both_fail() {
+        let other = AwsError::new("DescribeServices", AwsErrorKind::NotFound, "second");
         let mut screen = fresh();
-        screen.on_response(Response::Tasks(Err(error())), &test_context());
-        let other = AwsError::new("DescribeTasks", AwsErrorKind::NotFound, "second");
         screen.on_response(Response::Service(Err(other)), &test_context());
+        screen.on_response(Response::Tasks(Err(error())), &test_context());
         assert_eq!(
             screen.page.load(),
             &Load::Failed("ServiceNotFoundException: Service not found.".to_owned())
         );
+    }
+
+    #[test]
+    fn a_retry_after_a_failed_attempt_shows_only_the_new_answers() {
+        let mut screen = failed();
+        let effects = press(&mut screen, KeyCode::Char('r')).effects;
+        assert_eq!(effects.len(), 2);
+        assert_eq!(screen.tasks, None);
+        assert_eq!(screen.desired, None);
+        let mut retried = service();
+        retried.task_definition_arn = Some(OLD.to_owned());
+        screen.on_response(Response::Tasks(Ok(tasks())), &test_context());
+        assert!(screen.is_busy());
+        screen.on_response(Response::Service(Ok(Some(retried))), &test_context());
+        assert_eq!(screen.page.load(), &Load::Ready(()));
+        assert_eq!(screen.desired, Some(Ok(Some(OLD.to_owned()))));
+        let text = render(&mut screen, 80, 24);
+        assert!(text.contains("✗ v7") && text.contains("✓ v6"), "{text}");
     }
 
     #[test]
