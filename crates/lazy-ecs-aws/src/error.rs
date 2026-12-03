@@ -14,8 +14,12 @@ where
 {
     match &err {
         SdkError::ServiceError(_) => {
-            let kind = err.code().map_or(AwsErrorKind::Service, kind_for_code);
-            AwsError::new(operation, kind, &service_message(err.code(), err.message()))
+            match err.code().map_or(AwsErrorKind::Service, kind_for_code) {
+                AwsErrorKind::ExpiredToken => {
+                    AwsError::new(operation, AwsErrorKind::ExpiredToken, EXPIRED)
+                }
+                kind => AwsError::new(operation, kind, &service_message(err.code(), err.message())),
+            }
         }
         SdkError::TimeoutError(_) => network(operation),
         SdkError::DispatchFailure(failure) => match failure.as_connector_error() {
@@ -45,6 +49,8 @@ fn has_credentials_error(err: &(dyn Error + 'static)) -> bool {
     }
     false
 }
+
+const EXPIRED: &str = "Your AWS credentials have expired. Start lazy-ecs again with fresh credentials. Under aws-vault, `exec --server` keeps them refreshed.";
 
 fn network(operation: &str) -> AwsError {
     AwsError::new(
@@ -123,8 +129,6 @@ mod tests {
         let cases = [
             ("AccessDeniedException", AwsErrorKind::AccessDenied),
             ("UnauthorizedOperation", AwsErrorKind::AccessDenied),
-            ("ExpiredTokenException", AwsErrorKind::ExpiredToken),
-            ("RequestExpired", AwsErrorKind::ExpiredToken),
             ("UnrecognizedClientException", AwsErrorKind::Credentials),
             ("InvalidSignatureException", AwsErrorKind::Credentials),
             ("ClusterNotFoundException", AwsErrorKind::NotFound),
@@ -141,6 +145,17 @@ mod tests {
             assert_eq!(err.operation, "ListClusters", "{code}");
             assert_eq!(err.message, format!("{code}: boom"), "{code}");
         }
+    }
+
+    #[tokio::test]
+    async fn expired_credentials_get_a_fixed_message_that_names_the_way_out() {
+        for code in ["ExpiredTokenException", "ExpiredToken", "RequestExpired"] {
+            let err = from_service_error(Some(code), Some("boom")).await;
+            assert_eq!(err.kind, AwsErrorKind::ExpiredToken, "{code}");
+            assert_eq!(err.operation, "ListClusters", "{code}");
+            assert_eq!(err.message, EXPIRED, "{code}");
+        }
+        assert!(EXPIRED.contains("expired") && EXPIRED.contains("--server"));
     }
 
     #[tokio::test]
