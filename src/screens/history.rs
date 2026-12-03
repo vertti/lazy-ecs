@@ -91,7 +91,7 @@ impl HistoryScreen {
 }
 
 fn columns(status: &str, task_id: &str, revision: &str, created: &str) -> String {
-    format!("{status:<9} {task_id:<12} {revision:<8} {created:<11} ")
+    format!("{status:<14} {task_id:<12} {revision:<8} {created:<11} ")
 }
 
 const fn theme_tone(tone: task::Tone) -> theme::Tone {
@@ -523,12 +523,18 @@ mod tests {
     fn the_columns_are_padded_to_fixed_widths() {
         assert_eq!(
             columns("RUNNING", "running-task", "v6", "01/15 12:00"),
-            "RUNNING   running-task v6       01/15 12:00 "
+            "RUNNING        running-task v6       01/15 12:00 "
         );
         assert_eq!(
             columns("Status", "Task ID", "Revision", "Created"),
-            "Status    Task ID      Revision Created     "
+            "Status         Task ID      Revision Created     "
         );
+    }
+
+    #[test]
+    fn the_longest_task_status_keeps_the_columns_aligned() {
+        let long = columns("DEPROVISIONING", "id", "v1", "Unknown");
+        assert_eq!(long.len(), columns("RUNNING", "id", "v1", "Unknown").len());
     }
 
     #[test]
@@ -537,15 +543,15 @@ mod tests {
         let cases = [
             (
                 running(),
-                "✓ RUNNING   running-task v6       01/15 12:00 Task is currently running",
+                "✓ RUNNING        running-task v6       01/15 12:00 Task is currently running",
             ),
             (
                 failed(),
-                "✗ STOPPED   failed-task  v5       01/15 11:30 Container 'web-api' killed due to out of memory (OOM)",
+                "✗ STOPPED        failed-task  v5       01/15 11:30 Container 'web-api' killed due to out of memory (OOM)",
             ),
             (
                 undated(),
-                "✗ STOPPED   undated-task v5       Unknown     Task manually stopped by user",
+                "✗ STOPPED        undated-task v5       Unknown     Task manually stopped by user",
             ),
         ];
         for (task, expected) in cases {
@@ -591,7 +597,7 @@ mod tests {
             [
                 "Showing 2 of 7 fetched tasks.",
                 "Stopped task history fetch is capped at 50 tasks.",
-                "    Status    Task ID      Revision Created     Status Details",
+                "    Status         Task ID      Revision Created     Status Details",
             ]
         );
         let summary = HistorySummary {

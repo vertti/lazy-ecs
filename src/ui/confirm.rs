@@ -107,6 +107,7 @@ impl Confirm {
         let height = u16::try_from(rows.saturating_add(2)).unwrap_or(u16::MAX);
         self.fits = inner_width >= 1 && height <= area.height;
         if !self.fits {
+            frame.render_widget(Clear, area);
             frame.render_widget(Paragraph::new("Enlarge the terminal to confirm"), area);
             return;
         }
@@ -182,15 +183,15 @@ mod tests {
     #[test]
     fn a_clipped_dialog_shows_only_the_resize_prompt() {
         let mut dialog = unseen();
-        let rendered = render_frame(40, 5, |frame| dialog.draw(frame, frame.area()));
-        assert_eq!(first_line(&rendered), "Enlarge the terminal to confirm");
+        let rendered = render_frame(40, 5, |frame| {
+            let screen = Paragraph::new("x".repeat(200)).wrap(Wrap { trim: false });
+            frame.render_widget(screen, frame.area());
+            dialog.draw(frame, frame.area());
+        });
+        assert_eq!(rendered.trim_end(), "Enlarge the terminal to confirm");
         let mut tiny = unseen();
         render_frame(0, 0, |frame| tiny.draw(frame, frame.area()));
         render_frame(1, 1, |frame| tiny.draw(frame, frame.area()));
-    }
-
-    fn first_line(text: &str) -> &str {
-        text.lines().next().unwrap_or_default()
     }
 
     #[test]
