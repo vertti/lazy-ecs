@@ -91,6 +91,7 @@ description = "Run the lazy-ecs-aws integration tests against a local moto serve
 run = '''
 for name in $(env | sed -n 's/^\(AWS_ENDPOINT_URL_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
 unset AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE AWS_VAULT AWS_IGNORE_CONFIGURED_ENDPOINT_URLS
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 port=$(uv run --no-project --quiet python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 log=$(mktemp)
 server=
@@ -110,7 +111,7 @@ server=$!
 ready=
 for _ in $(seq 1 600); do
   if ! kill -0 "$server" 2>/dev/null; then break; fi
-  if curl -fsS -o /dev/null "http://127.0.0.1:$port/moto-api/" 2>/dev/null; then ready=1; break; fi
+  if curl -fsS --noproxy '*' --max-time 2 -o /dev/null "http://127.0.0.1:$port/moto-api/" 2>/dev/null; then ready=1; break; fi
   sleep 0.5
 done
 if [ -z "$ready" ]; then

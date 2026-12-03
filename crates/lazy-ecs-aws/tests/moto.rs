@@ -71,6 +71,12 @@ mod tests {
             "AWS_SESSION_TOKEN",
             "AWS_PROFILE",
             "AWS_DEFAULT_PROFILE",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
         ] {
             if env.contains_key(name) {
                 return Some(format!("{name} is set"));
@@ -81,6 +87,8 @@ mod tests {
             ("AWS_SHARED_CREDENTIALS_FILE", "/dev/null"),
             ("AWS_ACCESS_KEY_ID", "testing"),
             ("AWS_SECRET_ACCESS_KEY", "testing"),
+            ("AWS_REGION", "eu-west-1"),
+            ("AWS_EC2_METADATA_DISABLED", "true"),
         ] {
             if env.get(name).map(String::as_str) != Some(expected) {
                 return Some(format!("{name} must be exactly {expected}"));
@@ -104,6 +112,7 @@ mod tests {
             ("AWS_ACCESS_KEY_ID", "testing"),
             ("AWS_SECRET_ACCESS_KEY", "testing"),
             ("AWS_REGION", "eu-west-1"),
+            ("AWS_EC2_METADATA_DISABLED", "true"),
         ]
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .into_iter()
@@ -181,18 +190,28 @@ mod tests {
             ("AWS_SHARED_CREDENTIALS_FILE", "/home/dev/.aws/credentials"),
             ("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE"),
             ("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI"),
+            ("AWS_REGION", "us-east-1"),
+            ("AWS_EC2_METADATA_DISABLED", "false"),
+            ("HTTP_PROXY", "http://proxy.example:3128"),
+            ("HTTPS_PROXY", "http://proxy.example:3128"),
+            ("ALL_PROXY", "http://proxy.example:3128"),
+            ("http_proxy", "http://proxy.example:3128"),
+            ("https_proxy", "http://proxy.example:3128"),
+            ("all_proxy", "http://proxy.example:3128"),
         ] {
             assert!(refusal(&with(name, value)).is_some(), "{name}={value}");
         }
     }
 
     #[test]
-    fn guard_refuses_missing_config_files_and_keys() {
+    fn guard_refuses_a_missing_required_variable() {
         for name in [
             "AWS_CONFIG_FILE",
             "AWS_SHARED_CREDENTIALS_FILE",
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
+            "AWS_REGION",
+            "AWS_EC2_METADATA_DISABLED",
         ] {
             let mut env = safe_env();
             env.remove(name);
