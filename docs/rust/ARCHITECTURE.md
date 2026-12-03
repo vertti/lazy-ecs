@@ -8,18 +8,18 @@ A single self-contained binary that does what Python lazy-ecs 0.9.0 does: browse
 
 ## Requirements
 
-| ID  | Requirement                                                                                                                                                                                                                       | How we check it                                                 |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| R1  | Release binary is 6 MB or less on macOS arm64. Per-target budgets for Linux are set in wave 0. No bundled runtime, no aws-cli, no child processes except the OS URL opener and whatever `credential_process` the user configured. | `mise run size` in CI fails over budget                         |
-| R2  | `--version` and `--help` return in under 20 ms. The first frame is drawn before the first ECS response arrives. Credentials are loaded before that (see Startup check).                                                           | Binary test, manual timing                                      |
-| R3  | No AWS call and no blocking I/O on the render path. Independent AWS calls run concurrently. The process is idle (no timer wakeups) when nothing is loading or tailing.                                                            | Layering check, review                                          |
-| R4  | Credentials and region resolve as described below, including every aws-vault mode.                                                                                                                                                | Pure-function tests on the resolver, manual run under aws-vault |
-| R5  | `unsafe` is forbidden. We never read, log or print credential material. Secret values are never fetched, only their names and sources (same as Python).                                                                           | `unsafe_code = "forbid"`, review checklist                      |
-| R6  | Write actions need an explicit confirmation that names the cluster, service or task, and the account and region.                                                                                                                  | Snapshot tests                                                  |
-| R7  | The app writes nothing to disk and sends nothing anywhere except AWS endpoints.                                                                                                                                                   | Review, dependency list                                         |
-| R8  | Tier 1 targets are macOS arm64, Linux x86_64 and Linux aarch64 (musl, static). Tier 2 (built, not release-blocking) are macOS x86_64 and Windows x86_64.                                                                          | Release matrix                                                  |
-| R9  | Every Python feature is either ported or listed in PORTING.md with a justification.                                                                                                                                               | PORTING.md has no open rows at cutover                          |
-| R10 | Supply chain: `Cargo.lock` committed, `--locked` builds, cargo-deny (advisories, licenses, bans, sources), actions pinned by SHA, release artifacts with checksums and build provenance attestations.                             | CI jobs                                                         |
+| ID  | Requirement                                                                                                                                                                                                                                                                                                                       | How we check it                                                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| R1  | Release binary is 6 MB or less on macOS arm64 and 9 MB or less on Linux x86_64, where the same build comes out 1.5 times larger. Other targets get a budget when the release unit builds them. No bundled runtime, no aws-cli, no child processes except the OS URL opener and whatever `credential_process` the user configured. | `mise run size` in CI fails over budget                         |
+| R2  | `--version` and `--help` return in under 20 ms. The first frame is drawn before the first ECS response arrives. Credentials are loaded before that (see Startup check).                                                                                                                                                           | Binary test, manual timing                                      |
+| R3  | No AWS call and no blocking I/O on the render path. Independent AWS calls run concurrently. The process is idle (no timer wakeups) when nothing is loading or tailing.                                                                                                                                                            | Layering check, review                                          |
+| R4  | Credentials and region resolve as described below, including every aws-vault mode.                                                                                                                                                                                                                                                | Pure-function tests on the resolver, manual run under aws-vault |
+| R5  | `unsafe` is forbidden. We never read, log or print credential material. Secret values are never fetched, only their names and sources (same as Python).                                                                                                                                                                           | `unsafe_code = "forbid"`, review checklist                      |
+| R6  | Write actions need an explicit confirmation that names the cluster, service or task, and the account and region.                                                                                                                                                                                                                  | Snapshot tests                                                  |
+| R7  | The app writes nothing to disk and sends nothing anywhere except AWS endpoints.                                                                                                                                                                                                                                                   | Review, dependency list                                         |
+| R8  | Tier 1 targets are macOS arm64, Linux x86_64 and Linux aarch64 (musl, static). Tier 2 (built, not release-blocking) are macOS x86_64 and Windows x86_64.                                                                                                                                                                          | Release matrix                                                  |
+| R9  | Every Python feature is either ported or listed in PORTING.md with a justification.                                                                                                                                                                                                                                               | PORTING.md has no open rows at cutover                          |
+| R10 | Supply chain: `Cargo.lock` committed, `--locked` builds, cargo-deny (advisories, licenses, bans, sources), actions pinned by SHA, release artifacts with checksums and build provenance attestations.                                                                                                                             | CI jobs                                                         |
 
 ### Measured baseline
 
@@ -113,6 +113,7 @@ pub enum Msg {
     Key(KeyEvent),
     Tick,
     Aws { origin: ScreenId, response: Response },
+    Status(String),                                  // from the runtime, for the status line
 }
 
 pub enum Effect {
@@ -142,17 +143,17 @@ pub struct Context {
     pub time_zone: TimeZone,
 }
 
-pub struct Outcome { pub nav: Nav, pub effects: Vec<Effect> }
+pub struct Outcome { pub nav: Nav, pub effects: Vec<Effect>, pub status: Option<String> }
 pub enum Nav { Stay, Push(Box<dyn Screen>), Pop, Quit }
 ```
 
-`Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line and a tick counter. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
+`Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line, a tick counter and whether the help overlay is open. A screen sets the status line by returning `status` in its `Outcome`, the runtime sets it with `Msg::Status` (a browser that would not open), and the next key press clears it. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
 
 The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(EventsScreen::new(cluster, service))` and nothing else needs to know the new type exists. That property is what lets eight agents write eight screens in parallel without merge conflicts.
 
 `Request` and `Response` have one variant per `Aws` method, with the same name in both. `Response` has two more for live tail, `LogTail { generation, events }` and `LogTailEnded { generation, error }`, so a screen receives everything through `on_response`. The screen picks the generation number when it starts a tail and the runtime copies it into every message of that tail. A screen that restarts its tail with a new filter ignores messages that carry an old number, because aborting a task does not remove what it already queued. A screen makes its own id with `ScreenId::next()` and its parent passes one to the child's constructor.
 
-`runtime.rs` owns the terminal and the tokio runtime (current-thread). It selects over the crossterm event stream, an mpsc channel of `Msg` from spawned effect tasks, and a tick interval that only runs while a screen reports it is loading or tailing. It draws once after each handled message. Live tail runs as a spawned task that the runtime aborts on `StopTail` or when its screen is popped.
+`main.rs` refuses to start when stdout is not a terminal: one line on stderr and exit code 1, after the startup check so that a credential failure still exits with 2. `runtime.rs` owns the terminal and the tokio runtime (current-thread). It selects over the crossterm event stream, an mpsc channel of `Msg` from spawned effect tasks, and a tick interval that only runs while a screen reports it is loading or tailing. It draws once after each handled message. Live tail runs as a spawned task that the runtime aborts on `StopTail` or when its screen is popped.
 
 `draw` takes `&mut self` only because ratatui's stateful widgets update scroll offsets during render. It changes nothing else.
 
@@ -255,6 +256,8 @@ pub struct AuthOptions { pub profile: Option<String>, pub region: Option<String>
 ```
 
 `Timestamp` is `jiff::Timestamp`, re-exported from core together with `TimeZone` so the other crates do not depend on jiff directly. Maps are `BTreeMap` so iteration order is fixed and output is stable. `LogTarget` is built by a core function from a container's log configuration, the task ARN and the region.
+
+The types above cross the boundary between the AWS layer and the screens, and only a contract change adds to them. A core module also exports the result types of its own functions, next to those functions: `task::{TaskListEntry, HistoryRow, HistorySummary, FailureAnalysis, KnownExit, Tone, FailureView, FailedContainer, TaskDetails, DetailContainer}`, `container::{SecretRow, SecretSource, VolumeMount}`, `logs::LogEventKey`, `metrics::MetricStatistics`, `taskdef::{TaskDefChange, KeyChange}`, `service::{ServiceHealth, ServiceLabel, EventCategory}`. The source is the reference for their fields.
 
 ## AWS layer API
 

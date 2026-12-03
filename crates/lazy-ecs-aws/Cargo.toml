@@ -27,5 +27,6 @@ lazy-ecs-core.workspace = true
 aws-sdk-cloudwatch = { workspace = true, features = ["test-util"] }
 aws-sdk-cloudwatchlogs = { workspace = true, features = ["test-util"] }
 aws-sdk-ecs = { workspace = true, features = ["test-util"] }
+aws-smithy-http-client.workspace = true
 aws-smithy-mocks.workspace = true
 tokio.workspace = true

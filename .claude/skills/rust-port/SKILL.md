@@ -71,7 +71,7 @@ Odd behaviour that you preserve goes under "Quirks kept" in the PR.
 
 - Touch only the files your brief lists.
 - Add no dependency.
-- Add no public item the contract does not have, apart from the usual derives.
+- Change no type or signature that ARCHITECTURE.md fixes. A function your unit ports may return a new public type, defined next to it. List every new public item in the PR.
 - Do not add builders, traits or generic parameters the Python code had no equivalent of.
 - If your Rust is more than three times the size of the Python it replaces, something was ported that should have been dropped. Look again.
 
