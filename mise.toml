@@ -85,3 +85,27 @@ description = "Write lcov coverage to target/lcov.info"
 [tasks.ci]
 depends = ["fmt", "lint", "test", "deny", "size"]
 description = "Run all CI checks"
+
+[tasks.integration]
+description = "Run the lazy-ecs-aws integration tests against a local moto server"
+run = '''
+port=$(python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+log=$(mktemp)
+uvx --from "moto[server]==5.2.6" moto_server -H 127.0.0.1 -p "$port" >"$log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; rm -f "$log"' EXIT
+ready=
+for _ in $(seq 1 120); do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then ready=1; break; fi
+  sleep 0.5
+done
+if [ -z "$ready" ]; then
+  echo "moto server did not start on port $port" >&2
+  cat "$log" >&2
+  exit 1
+fi
+export AWS_ENDPOINT_URL="http://127.0.0.1:$port"
+export AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_REGION=eu-west-1
+export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true
+cargo nextest run --locked -p lazy-ecs-aws --test moto --run-ignored only --no-fail-fast
+'''
