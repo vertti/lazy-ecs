@@ -14,6 +14,7 @@ use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, Scre
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
 use crate::ui::menu::{Item, Menu};
+use crate::ui::tabs::expand_tabs;
 use crate::ui::theme;
 
 const STOPPED_LIMIT: usize = 50;
@@ -158,9 +159,9 @@ fn summary_line(summary: &HistorySummary) -> Line<'static> {
     )
 }
 
-fn text_lines(text: &str, indent: &str, style: Style) -> Vec<Line<'static>> {
+fn text_lines(text: &str, style: Style) -> Vec<Line<'static>> {
     text.lines()
-        .map(|line| Line::styled(format!("{indent}{}", line.replace('\t', " ")), style))
+        .map(|line| Line::styled(expand_tabs(line), style))
         .collect()
 }
 
@@ -176,7 +177,7 @@ fn failure_lines(view: &FailureView) -> Vec<Line<'static>> {
         lines.push(Line::raw(format!("Stopped: {stopped}")));
     }
     lines.push(Line::raw(""));
-    lines.extend(text_lines(&view.analysis.text(), "", Style::new()));
+    lines.extend(text_lines(&view.analysis.text(), Style::new()));
     if !view.failed_containers.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::styled("Container Details:", theme::STATUS));
@@ -187,7 +188,7 @@ fn failure_lines(view: &FailureView) -> Vec<Line<'static>> {
             container.name, container.exit_code
         )));
         if let Some(reason) = &container.reason {
-            lines.extend(text_lines(reason, "    Reason: ", theme::DIM));
+            lines.extend(text_lines(&format!("    Reason: {reason}"), theme::DIM));
         }
     }
     lines
@@ -264,6 +265,7 @@ impl Screen for HistoryScreen {
 mod tests {
     use lazy_ecs_core::error::{AwsError, AwsErrorKind};
     use lazy_ecs_core::task::TaskContainer;
+    use lazy_ecs_core::time::TimeZone;
     use ratatui::crossterm::event::KeyCode;
 
     use super::*;
@@ -658,14 +660,103 @@ mod tests {
     }
 
     #[test]
-    fn multi_line_reasons_become_separate_lines() {
+    fn a_continuation_row_has_no_label_and_tabs_stop_at_eight_columns() {
         let mut task = failed();
         task.containers = vec![container(Some(2), Some("first\n\tsecond"))];
         let lines = texts(&failure_lines(&view_of(&task)));
         assert_eq!(
             lines[lines.len() - 2..],
-            ["    Reason: first", "    Reason:  second"]
+            ["    Reason: first", "        second"]
         );
+    }
+
+    fn pushed_detail(task: Task) -> String {
+        let mut screen = loaded(vec![task]);
+        let Nav::Push(mut detail) = press(&mut screen, KeyCode::Enter).nav else {
+            panic!("expected a pushed screen");
+        };
+        render(detail.as_mut(), 80, 24)
+    }
+
+    #[test]
+    fn reasons_print_tabs_at_stops_counted_from_the_label_and_the_label_once() {
+        let mut task = failed();
+        task.containers = vec![container(Some(2), Some("column1\tcolumn2"))];
+        assert!(
+            pushed_detail(task.clone()).contains("\n    Reason: column1     column2"),
+            "tab after the label"
+        );
+        task.containers = vec![container(Some(2), Some("first\n\tsecond"))];
+        assert!(
+            pushed_detail(task).contains("\n    Reason: first\n        second"),
+            "continuation row"
+        );
+    }
+
+    #[test]
+    fn rows_summary_and_detail_use_the_context_zone_and_the_shown_tasks() {
+        let ctx = Context {
+            time_zone: TimeZone::get("America/New_York").expect("zone"),
+            ..test_context()
+        };
+        let mut tasks: Vec<Task> = (0..10)
+            .map(|n| {
+                task(
+                    &format!("run-{n}"),
+                    "RUNNING",
+                    Some(&format!("2024-01-15T10:0{n}:00Z")),
+                )
+            })
+            .collect();
+        tasks.push(task(
+            "pending-task",
+            "PENDING",
+            Some("2024-01-15T11:30:00Z"),
+        ));
+        let mut stopped = task("stopped-task", "STOPPED", Some("2024-01-15T12:00:00Z"));
+        stopped.stopped_at = Some("2024-01-15T12:05:00Z".parse().expect("timestamp"));
+        stopped.containers = vec![
+            TaskContainer {
+                name: "alpha".to_owned(),
+                ..container(Some(2), Some("[bold]x[/bold]"))
+            },
+            TaskContainer {
+                name: "beta".to_owned(),
+                ..container(Some(3), Some("boom"))
+            },
+        ];
+        tasks.push(stopped);
+        let mut screen = fresh();
+        screen.on_enter(&ctx);
+        screen.on_response(Response::TaskHistory(Ok(tasks)), &ctx);
+
+        let list = render(&mut screen, 100, 24);
+        assert!(list.contains("Showing 10 of 12 fetched tasks."), "{list}");
+        assert!(
+            list.contains("Summary: 8 running, 2 stopped/failed"),
+            "{list}"
+        );
+        let pending = list
+            .lines()
+            .find(|line| line.contains("PENDING"))
+            .expect("row");
+        assert!(pending.contains("✗ PENDING"), "{pending}");
+        assert!(pending.contains("01/15 06:30"), "{pending}");
+
+        let Nav::Push(mut detail) = screen.on_key(key(KeyCode::Enter), &ctx).nav else {
+            panic!("expected a pushed screen");
+        };
+        let detail = render(detail.as_mut(), 100, 24);
+        for expected in [
+            "Created: 2024-01-15 07:00:00 -05:00",
+            "Stopped: 2024-01-15 07:05:00 -05:00",
+            "  • alpha: exit code 2",
+            "    Reason: [bold]x[/bold]",
+            "  • beta: exit code 3",
+            "    Reason: boom",
+        ] {
+            assert!(detail.contains(expected), "{expected}\n{detail}");
+        }
     }
 
     #[test]
