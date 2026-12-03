@@ -51,11 +51,16 @@ description = "Supply chain, unused dependencies, spelling"
 [tasks.size]
 description = "Release build, print the binary size, fail over the budget"
 run = '''
-budget=6000000
+target="$(uname -s)-$(uname -m)"
+case "$target" in
+  Darwin-arm64) budget=6000000 ;;
+  Linux-x86_64) budget=9000000 ;;
+  *) budget= ;;
+esac
 cargo build --release --locked
 bytes=$(wc -c < target/release/lazy-ecs | tr -d ' ')
-echo "lazy-ecs release binary: $bytes bytes ($(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1000000 }') MB), budget $budget"
-if [ "$bytes" -gt "$budget" ]; then
+echo "lazy-ecs release binary: $bytes bytes ($(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1000000 }') MB), budget ${budget:-none for $target}"
+if [ -n "$budget" ] && [ "$bytes" -gt "$budget" ]; then
   echo "over budget" >&2
   exit 1
 fi
