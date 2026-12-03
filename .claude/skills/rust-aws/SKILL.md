@@ -39,7 +39,7 @@ pub async fn clusters(&self) -> Result<Vec<Cluster>, AwsError> {
 }
 ```
 
-- List operations use the SDK paginator. No hand-written token loops, except where Python caps the page count (`log_groups` stops after 20 pages). `task_definition_revisions` makes one `ListTaskDefinitions` call and no more, as Python does.
+- List operations use the SDK paginator. No hand-written token loops, except where the page count is capped (`log_groups` stops after 20 pages). `task_definition_revisions` makes one `ListTaskDefinitions` call and no more.
 - `describe_services` takes at most 10 names and `describe_tasks` at most 100 ARNs. Split the input, run the batches concurrently with `try_join_all`, and return results in input order.
 - Independent calls run concurrently. CPU and memory metrics are two calls; join them.
 - `Aws` cannot be built in a test. Put the logic in a private free function that takes the SDK `Client`, and let the `Aws` method delegate to it.
@@ -50,7 +50,7 @@ pub async fn clusters(&self) -> Result<Vec<Cluster>, AwsError> {
 Each SDK type has one pure function that turns it into the core type. Keep those functions out of the async methods so they can be tested with values built from the SDK's own builders.
 
 - A missing field becomes `None` or an empty collection. Do not invent defaults; the screens choose what to show.
-- Timestamps go through one helper, `ecs_convert::timestamp`, which turns `aws_smithy_types::DateTime` into `jiff::Timestamp`. Unit A2 adds it. Until it merges, `metrics.rs` carries its own copy.
+- Timestamps go through one helper, `ecs_convert::timestamp`, which turns `aws_smithy_types::DateTime` into `jiff::Timestamp`.
 - Keep the order AWS returned, except where the contract says sorted.
 
 ## Errors

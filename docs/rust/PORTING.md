@@ -1,6 +1,6 @@
 # Porting ledger
 
-Two tables. The first maps every Python feature to the unit that ports it. The second lists every place the Rust app behaves differently on purpose, with the reason. The orchestrator owns this file and updates it when a unit merges. Implementing agents report in their PR description and do not edit it.
+Two tables. The first maps every feature of the Python app (last release 0.9.0, tag `v0.9.0`) to the unit that ported it. The second lists every place the Rust app behaves differently on purpose, with the reason.
 
 ## Rule for differences
 
@@ -14,7 +14,7 @@ Anything else is a behaviour change and needs the repository owner's decision be
 
 ## Feature inventory
 
-Unit ids refer to [PLAN.md](PLAN.md). Status is `open`, `in progress` or `done`.
+Python source paths are those at tag `v0.9.0`. A unit was one pull request of the rewrite.
 
 | ID  | Feature                                                                                                             | Python source                                  | Unit           | Status |
 | --- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------- | ------ |
@@ -46,7 +46,7 @@ Unit ids refer to [PLAN.md](PLAN.md). Status is `open`, `in progress` or `done`.
 
 ## Intended differences
 
-`Proposed` rows are part of this plan and take effect when the plan is approved. Rows added later carry the date and who decided. A row with rule `none` fits none of the three rules. It is built on the default shown, and it waits for the owner under open decisions in [PLAN.md](PLAN.md).
+`Proposed` rows were part of the rewrite plan and took effect when the owner approved it. Rows added later carry the date and who decided. A row with rule `none` fits none of the three rules. It is built on the default shown and waits for the owner to confirm it.
 
 | ID  | Python                                                                                                                                                                   | Rust                                                                                                                          | Rule | Reason                                                                                                                                                                                                                                                       | State                                               |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
@@ -82,7 +82,7 @@ Unit ids refer to [PLAN.md](PLAN.md). Status is `open`, `in progress` or `done`.
 
 ## Python quirks kept as they are
 
-Behaviour that looks odd but is preserved. A unit that finds another one adds it to its PR description.
+Behaviour that looks odd but is preserved.
 
 | Quirk                                                                                                                                                                                                                           | Where                                      |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |

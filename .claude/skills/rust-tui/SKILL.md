@@ -34,7 +34,7 @@ enum Load<T> {
 }
 ```
 
-Draw all three. `load::draw_pending(frame, area, &load)` draws `Loading` and `Failed`; the screen draws `Ready`. An empty `Ready` list gets its own message, the one the Python app prints for that case.
+Draw all three. `load::draw_pending(frame, area, &load)` draws `Loading` and `Failed`; the screen draws `Ready`. An empty `Ready` list gets its own message.
 
 A response carries only the screen's id, not which attempt it answers. So a screen never has two attempts in flight. A screen that loads with two requests stays in `Loading` until both have answered, and only then shows the result or the first error. If it showed the error at once, `r` would start a second attempt and the late answer from the first would land in it. Ignore `r` while loading; `ListPage` and `TextScreen` already do.
 
@@ -104,7 +104,7 @@ Use what `src/ui` has.
 | `chrome`    | `hint(key, label)`                                                                                                                                                                            | Footer hints. The app draws the header, status line and footer; a screen draws only its own area.                                                                                                                                                                                                                                                                                                                     |
 | `theme`     | `Tone::{Healthy, Warning, Pending, Failure}` with `symbol()`, `style()`, `span()`; `health_tone(ServiceHealth)`; `SELECTED`, `DIM`, `HEADER`, `ERROR`, `STATUS`, `INFO`, `KEY_HINT`, `CURSOR` | Colours and symbols.                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-If a screen needs something they lack, add it to the widget in your unit's files only if you own it; otherwise stop and report.
+If a screen needs something they lack, add it to the widget.
 
 Colours and symbols come from `ui::theme`. No `Color::` literals in screens. A status is never a colour alone. Pair the colour with a symbol or a word.
 
@@ -141,7 +141,7 @@ fn renders_loaded_services() {
 
 Cover loading, failed, empty and loaded, and render once at 20 by 5 to prove the layout arithmetic holds. `test_context()` has a fixed region, account and time zone, and test data uses fixed timestamps, so snapshots are stable.
 
-Read a snapshot before you accept it. Check it against what the Python app shows for the same data. Paste one loaded-state snapshot into the PR.
+Read a snapshot before you accept it. Paste one loaded-state snapshot into the PR.
 
 ## Verify
 

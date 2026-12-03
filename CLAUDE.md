@@ -2,7 +2,7 @@
 
 ## Project overview
 
-`lazy-ecs` is a full-screen terminal UI for browsing Amazon ECS, written in Rust with ratatui. Read [docs/rust/ARCHITECTURE.md](docs/rust/ARCHITECTURE.md) for the design and [docs/rust/PORTING.md](docs/rust/PORTING.md) for the feature list and the intended differences from the Python app. [docs/rust/PLAN.md](docs/rust/PLAN.md) holds the units and the follow-ups.
+`lazy-ecs` is a full-screen terminal UI for browsing Amazon ECS, written in Rust with ratatui. Read [docs/rust/ARCHITECTURE.md](docs/rust/ARCHITECTURE.md) for the design and [docs/rust/PORTING.md](docs/rust/PORTING.md) for the feature list and the intended differences from the Python app.
 
 ## Crates
 
@@ -39,13 +39,11 @@ Screen snapshots are insta files in `src/screens/snapshots/`. The README shows s
 
 Read the matching skill in `.claude/skills/` before you start. They hold the details; this file does not repeat them.
 
-| Skill         | Read it when                                                       |
-| ------------- | ------------------------------------------------------------------ |
-| `rust-style`  | You write or review any Rust                                       |
-| `rust-tui`    | You touch `src/app`, `src/screens` or `src/ui`                     |
-| `rust-aws`    | You touch `crates/lazy-ecs-aws`, credentials, regions or SDK calls |
-| `rust-port`   | You start a unit from `docs/rust/PLAN.md`                          |
-| `rust-review` | You review a unit pull request                                     |
+| Skill        | Read it when                                                       |
+| ------------ | ------------------------------------------------------------------ |
+| `rust-style` | You write or review any Rust                                       |
+| `rust-tui`   | You touch `src/app`, `src/screens` or `src/ui`                     |
+| `rust-aws`   | You touch `crates/lazy-ecs-aws`, credentials, regions or SDK calls |
 
 ## Lint policy
 
