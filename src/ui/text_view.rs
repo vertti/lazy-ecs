@@ -28,6 +28,7 @@ pub(crate) struct TextView {
     top: usize,
     skip: usize,
     moves: Vec<Move>,
+    tails: bool,
     following: bool,
 }
 
@@ -86,12 +87,14 @@ impl TextView {
             top: 0,
             skip: 0,
             moves: Vec::new(),
+            tails: false,
             following: false,
         }
     }
 
     pub(crate) fn tail(cap: usize) -> Self {
         Self {
+            tails: true,
             following: true,
             cap,
             ..Self::new(Vec::new())
@@ -122,7 +125,7 @@ impl TextView {
         self.top = 0;
         self.skip = 0;
         self.moves.clear();
-        self.following = true;
+        self.following = self.tails;
     }
 
     pub(crate) const fn is_following(&self) -> bool {
@@ -223,7 +226,7 @@ impl TextView {
             self.apply(movement, area.width, height, lowest);
         }
         self.clamp(area.width, lowest);
-        self.following = (self.top, self.skip) == lowest;
+        self.following = self.tails && (self.top, self.skip) == lowest;
 
         let wanted = height.saturating_add(self.skip);
         let mut used = 0;
@@ -563,6 +566,17 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_fixed_view_does_not_make_it_follow() {
+        let mut view = numbered(20);
+        render(&mut view, 20, 3);
+        press(&mut view, KeyCode::Down);
+        view.clear();
+        assert!(!view.is_following());
+        pushed(&mut view, 1, 20);
+        assert_eq!(first_row(&render(&mut view, 20, 3)), "line 1");
+    }
+
+    #[test]
     fn wide_characters_wrap_and_show_every_character() {
         let text = "日本語のテキスト".repeat(3);
         let mut view = TextView::new(vec![Line::from(text.clone())]);
@@ -710,6 +724,15 @@ mod tests {
             view.lines.front().map(ToString::to_string),
             Some("line 3".to_owned())
         );
+    }
+
+    #[test]
+    fn a_fixed_view_that_fits_stays_at_the_top_when_the_area_shrinks() {
+        let mut view = numbered(8);
+        render(&mut view, 20, 10);
+        assert!(!view.is_following());
+        let shrunk = render(&mut view, 20, 3);
+        assert_eq!(shrunk.lines().next(), Some("line 1"));
     }
 
     #[test]

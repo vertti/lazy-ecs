@@ -78,4 +78,5 @@ pub(crate) mod ports;
 pub(crate) mod secrets;
 pub(crate) mod service;
 pub(crate) mod task;
+pub(crate) mod text;
 pub(crate) mod volumes;

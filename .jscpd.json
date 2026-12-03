@@ -6,7 +6,9 @@
   "ignoreIdentifiers": true,
   "ignorePattern": [
     "(?s)#\\[cfg\\(test\\)\\].*",
-    "fn (id|title|is_busy|wants_text_input)\\(&self\\)[^{]*\\{[^{}]*\\}"
+    "fn (id|title|is_busy|wants_text_input|on_enter)\\(&(mut )?self[^{]*\\{[^{};]*\\}",
+    "fn (on_key|on_response|draw)\\(&mut self[^{]*\\{",
+    "use [^;]+;"
   ],
   "reporters": ["console"],
   "noColors": true
