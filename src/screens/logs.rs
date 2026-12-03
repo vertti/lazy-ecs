@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use lazy_ecs_core::container::{LogTarget, log_target};
 use lazy_ecs_core::logs::{LogEvent, LogEventKey, rank_log_groups};
@@ -42,6 +42,7 @@ pub(crate) struct LogsScreen {
     tailing: bool,
     ended_with: Option<String>,
     seen: HashSet<LogEventKey>,
+    seen_order: VecDeque<LogEventKey>,
     buffered: Vec<LogEvent>,
     view: TextView,
 }
@@ -68,6 +69,7 @@ impl LogsScreen {
             tailing: false,
             ended_with: None,
             seen: HashSet::new(),
+            seen_order: VecDeque::new(),
             buffered: Vec::new(),
             view: TextView::tail(VIEW_CAP),
         }
@@ -84,6 +86,7 @@ impl LogsScreen {
         self.generation = self.generation.saturating_add(1);
         self.view.clear();
         self.seen.clear();
+        self.seen_order.clear();
         self.buffered.clear();
         self.ended_with = None;
         self.groups = None;
@@ -127,9 +130,22 @@ impl LogsScreen {
         matches!(self.recent, Load::Failed(_)) || matches!(self.groups, Some(Load::Failed(_)))
     }
 
+    fn remember(&mut self, key: LogEventKey) -> bool {
+        if !self.seen.insert(key.clone()) {
+            return false;
+        }
+        self.seen_order.push_back(key);
+        if self.seen_order.len() > VIEW_CAP
+            && let Some(oldest) = self.seen_order.pop_front()
+        {
+            self.seen.remove(&oldest);
+        }
+        true
+    }
+
     fn show_new(&mut self, event: &LogEvent, tz: &TimeZone) {
         let (key, lines) = entry(event, tz);
-        if self.seen.insert(key) {
+        if self.remember(key) {
             for line in lines {
                 self.view.push(line);
             }
@@ -139,7 +155,7 @@ impl LogsScreen {
     fn on_recent(&mut self, events: &[LogEvent], tz: &TimeZone) {
         for event in events {
             let (key, lines) = entry(event, tz);
-            self.seen.insert(key);
+            self.remember(key);
             for line in lines {
                 self.view.push(line);
             }
@@ -245,8 +261,11 @@ impl LogsScreen {
         let [top, bottom] =
             Layout::vertical([Constraint::Length(wanted.min(room)), Constraint::Min(0)])
                 .areas(area);
-        frame.render_widget(paragraph, top);
         self.view.draw(frame, bottom);
+        frame.render_widget(
+            Paragraph::new(self.header()).wrap(Wrap { trim: false }),
+            top,
+        );
     }
 }
 
@@ -652,6 +671,34 @@ mod tests {
     }
 
     #[test]
+    fn seen_keys_are_bounded_and_recent_duplicates_still_drop() {
+        let mut screen = ready();
+        let ctx = test_context();
+        let events: Vec<LogEvent> = (0..VIEW_CAP + 5)
+            .map(|n| event(AT, "m", Some(&format!("n{n}"))))
+            .collect();
+        screen.on_response(
+            Response::LogTail {
+                generation: 1,
+                events,
+            },
+            &ctx,
+        );
+        assert_eq!(screen.seen.len(), VIEW_CAP);
+        assert_eq!(screen.seen_order.len(), VIEW_CAP);
+        let last = format!("n{}", VIEW_CAP + 4);
+        let duplicate = vec![event(AT, "m", Some(&last))];
+        screen.on_response(
+            Response::LogTail {
+                generation: 1,
+                events: duplicate,
+            },
+            &ctx,
+        );
+        assert_eq!(screen.seen.len(), VIEW_CAP);
+    }
+
+    #[test]
     fn tail_events_without_ids_dedupe_on_time_and_message() {
         let mut screen = ready();
         let events = vec![event(AT + 5, "x", None), event(AT + 5, "x", None)];
@@ -875,8 +922,25 @@ mod tests {
         screen.on_key(key(KeyCode::PageUp), &ctx);
         assert!(rendered_lines(&mut screen).contains("(paused)"));
         screen.on_key(key(KeyCode::End), &ctx);
-        rendered_lines(&mut screen);
         assert!(rendered_lines(&mut screen).contains("(following)"));
+    }
+
+    #[test]
+    fn up_on_a_following_view_shows_paused_in_the_same_render() {
+        let mut screen = ready();
+        let many = (0..100)
+            .map(|n| event(AT + n, &format!("line {n}"), Some(&format!("id{n}"))))
+            .collect();
+        screen.on_response(
+            Response::LogTail {
+                generation: 1,
+                events: many,
+            },
+            &test_context(),
+        );
+        rendered_lines(&mut screen);
+        screen.on_key(key(KeyCode::Up), &test_context());
+        assert!(rendered_lines(&mut screen).contains("(paused)"));
     }
 
     #[test]
