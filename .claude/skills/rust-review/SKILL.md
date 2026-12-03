@@ -67,6 +67,6 @@ Severity:
 - P0: wrong data shown, or a write action that hits the wrong target or skips confirmation, or anything touching credentials.
 - P1: behaviour differs from Python without approval, or a test that cannot fail.
 - P2: missing test for a branch, contract or layering breach, an unjustified `#[expect]`.
-- P3: simplification.
+- P3: simplification, or a difference from Python that only appears on input AWS cannot send (a non-finite metric value, a control character in a resource name, a timestamp outside the calendar range). List those together under one heading, "Unreachable inputs", each with its cheapest fix. A crash or wrong data on input AWS can send is never P3.
 
 `APPROVE` means no P0, P1 or P2 findings.
