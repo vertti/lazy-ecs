@@ -1,0 +1,6 @@
+---
+source: src/screens/metrics.rs
+expression: "render(&mut screen, 80, 24)"
+---
+AccessDenied: not allowed
+Press r to retry

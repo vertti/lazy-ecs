@@ -1,0 +1,9 @@
+---
+source: src/screens/metrics.rs
+expression: "render(&mut loaded(ServiceMetrics { cpu: Vec::new(), memory: Vec::new() }),\n20, 5)"
+---
+No metrics available
+for service
+'web-api'
+This could mean:
+  - The service has

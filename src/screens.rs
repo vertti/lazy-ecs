@@ -134,14 +134,6 @@ mod tests {
                 Box::new(task::TaskScreen::new(id(), c.clone(), s.clone(), t.clone())),
             ),
             (
-                "Events",
-                Box::new(events::EventsScreen::new(id(), c.clone(), s.clone())),
-            ),
-            (
-                "Metrics",
-                Box::new(metrics::MetricsScreen::new(id(), c.clone(), s.clone())),
-            ),
-            (
                 "History",
                 Box::new(history::HistoryScreen::new(id(), c.clone(), s.clone())),
             ),

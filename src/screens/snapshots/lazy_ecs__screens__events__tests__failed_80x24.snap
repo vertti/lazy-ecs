@@ -1,0 +1,6 @@
+---
+source: src/screens/events.rs
+expression: "render(&mut screen, 80, 24)"
+---
+ClusterNotFoundException: Cluster not found.
+Press r to retry
