@@ -105,7 +105,7 @@ If a screen needs something they lack, add it to the widget in your unit's files
 
 Colours and symbols come from `ui::theme`. No `Color::` literals in screens. A status is never a colour alone. Pair the colour with a symbol or a word.
 
-Keep `Screen` methods in the trait's order. The duplicate check already ignores `use` declarations and the one-statement methods (`id`, `title`, `is_busy`, `wants_text_input`, `on_enter`); do not reorder code to get under it. Two screens that still share ten lines usually want `TextScreen` or a shared function.
+Keep `Screen` methods in the trait's order. The duplicate check already ignores `use` declarations, the signatures of `on_key`, `on_response` and `draw`, and the one-expression methods (`id`, `title`, `is_busy`, `wants_text_input`, `on_enter`); do not reorder code to get under it. Two screens that still share ten lines usually want `TextScreen` or a shared function.
 
 There is no table widget. ratatui cuts a table cell at the column edge, so rows of data are wrapped lines in a `TextView`, or `Menu` items when a row opens something.
 

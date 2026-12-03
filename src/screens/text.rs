@@ -275,6 +275,32 @@ mod tests {
     }
 
     #[test]
+    fn a_response_that_is_not_the_answer_keeps_ready_and_failed_states() {
+        let other = || Response::StopTask(Ok(()));
+        let mut ready = TextScreen::loaded_by(
+            ScreenId::next(),
+            "Lines".to_owned(),
+            Request::Clusters,
+            |response, _ctx| matches!(response, Response::Clusters(_)).then(|| Ok(numbered(30))),
+        );
+        ready.on_enter(&test_context());
+        ready.on_response(clusters(1), &test_context());
+        render(&mut ready, 40, 5);
+        press(&mut ready, KeyCode::Down);
+        let outcome = ready.on_response(other(), &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(!ready.is_busy());
+        assert!(render(&mut ready, 40, 5).starts_with("line 2\nline 3"));
+
+        let mut failed = cluster_count();
+        failed.on_enter(&test_context());
+        failed.on_response(denied(), &test_context());
+        failed.on_response(other(), &test_context());
+        assert!(!failed.is_busy());
+        assert!(text(&mut failed).starts_with("AccessDeniedException: no"));
+    }
+
+    #[test]
     fn renders_in_tiny_and_empty_areas() {
         for (width, height) in [(20, 5), (1, 1), (0, 0)] {
             render(&mut fixed(), width, height);
