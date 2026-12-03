@@ -1,0 +1,9 @@
+---
+source: src/screens/service.rs
+expression: "render(&mut screen, 80, 24)"
+---
+No tasks found for service 'web-api' in cluster 'production'
+> [e] Show service events
+  [m] Show metrics
+  [o] Open in AWS console
+  [f] Force new deployment
