@@ -50,7 +50,7 @@ pub async fn clusters(&self) -> Result<Vec<Cluster>, AwsError> {
 Each SDK type has one pure function that turns it into the core type. Keep those functions out of the async methods so they can be tested with values built from the SDK's own builders.
 
 - A missing field becomes `None` or an empty collection. Do not invent defaults; the screens choose what to show.
-- Timestamps go through one helper, `ecs_convert::timestamp`, which turns `aws_smithy_types::DateTime` into `jiff::Timestamp`. Unit A2 adds it. Until it merges, `metrics.rs` carries its own copy.
+- Timestamps go through one helper, `ecs_convert::timestamp`, which turns `aws_smithy_types::DateTime` into `jiff::Timestamp`.
 - Keep the order AWS returned, except where the contract says sorted.
 
 ## Errors

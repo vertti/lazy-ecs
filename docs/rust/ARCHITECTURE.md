@@ -78,20 +78,21 @@ Other variables the SDK honours and we leave alone: `AWS_CONFIG_FILE`, `AWS_SHAR
 Cargo.toml                    workspace root, [workspace.lints], [workspace.dependencies], profiles
 crates/
   lazy-ecs-core/              domain types and pure logic
-    src/{arn,service,task,taskdef,container,logs,metrics,console_url,time}.rs
+    src/{arn,service,task,taskdef,container,logs,metrics,console_url,time,error}.rs
     tests/conformance/        cases recorded from the Python functions, replayed here
   lazy-ecs-aws/               the only crate that names aws_* types
     src/{config,ecs,ecs_convert,logs,metrics,actions,error}.rs
+    tests/moto.rs             every public operation against a local moto server
 src/                          the lazy-ecs binary
   main.rs  cli.rs  runtime.rs
   app.rs  screens.rs  ui.rs   module roots (`mod.rs` files are denied by `mod_module_files`)
   app/                        Model, Msg, Effect, Request, Response, Screen trait
   screens/                    one file per screen: state, key handling, draw, tests
-  ui/                         shared widgets: menu, text view, table view, confirm, input, chrome
+  ui/                         shared widgets: menu, list page, text view, tabs, confirm, input, load, chrome, theme
 tests/                        binary tests (--version, --help, startup errors)
 ```
 
-Three crates for a small app needs a reason. Many agents will write this code in parallel, and a crate boundary is the one layering rule the compiler enforces for free. `lazy-ecs-core` also builds and tests in a second or two because it has none of the AWS dependencies. umi-tools-rs uses the same root-binary-plus-`crates/*` shape.
+Three crates for a small app needs a reason. Many agents wrote this code in parallel, and a crate boundary is the one layering rule the compiler enforces for free. `lazy-ecs-core` also builds and tests in a second or two because it has none of the AWS dependencies. umi-tools-rs uses the same root-binary-plus-`crates/*` shape.
 
 ### Layer rules
 
@@ -149,7 +150,7 @@ pub enum Nav { Stay, Push(Box<dyn Screen>), Pop }
 
 `Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line, a tick counter and whether the help overlay is open. A screen sets the status line by returning `status` in its `Outcome`, the runtime sets it with `Msg::Status` (a browser that would not open), and the next key press clears it. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
 
-The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(HistoryScreen::new(id, cluster, service))` and nothing else needs to know the new type exists. That property is what lets eight agents write eight screens in parallel without merge conflicts.
+The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(HistoryScreen::new(id, cluster, service))` and nothing else needs to know the new type exists. That property let agents write the screens in parallel without merge conflicts.
 
 `Request` and `Response` have one variant per `Aws` method, with the same name in both. `Response` has two more for live tail, `LogTail { generation, events }` and `LogTailEnded { generation, error }`, so a screen receives everything through `on_response`. The screen picks the generation number when it starts a tail and the runtime copies it into every message of that tail. A screen that restarts its tail with a new filter ignores messages that carry an old number, because aborting a task does not remove what it already queued. A screen makes its own id with `ScreenId::next()` and its parent passes one to the child's constructor.
 
@@ -315,7 +316,7 @@ Versions were the latest on crates.io on 2026-12-02. `[workspace.dependencies]` 
 
 TLS is rustls with aws-lc-rs and the operating system trust store (`rustls-native-certs`), which is the SDK default.
 
-Left out on purpose: `aws-sdk-sts` (the account id is in every ECS ARN, so `GetCallerIdentity` and its IAM permission are not needed), `color-eyre`, `tui-input`, `tui-textarea`, `similar`, `chrono`, `rstest`, `assert_cmd`, `webbrowser`, and any tracing subscriber. Adding a dependency needs the orchestrator's approval in the unit brief.
+Left out on purpose: `aws-sdk-sts` (the account id is in every ECS ARN, so `GetCallerIdentity` and its IAM permission are not needed), `color-eyre`, `tui-input`, `tui-textarea`, `similar`, `chrono`, `rstest`, `assert_cmd`, `webbrowser`, and any tracing subscriber. Adding a dependency needs the owner's approval.
 
 ## Build profiles
 
