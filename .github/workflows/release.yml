@@ -287,6 +287,12 @@ jobs:
           out=$(docker run --rm lazy-ecs:smoke --version)
           echo "$out"
           [[ "$out" == lazy-ecs* ]]
+      - name: Check that the image carries LICENSE
+        run: |
+          id=$(docker create lazy-ecs:smoke)
+          docker cp "$id:/usr/share/licenses/lazy-ecs/LICENSE" image-LICENSE
+          docker rm "$id" >/dev/null
+          cmp LICENSE image-LICENSE
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
