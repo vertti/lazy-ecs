@@ -73,13 +73,17 @@ pub fn tokenize_match_terms(value: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn python_strip(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+}
+
 fn score_target(
     name_lower: &str,
     name_terms: &BTreeSet<String>,
     target: &str,
     weights: &Weights,
 ) -> u32 {
-    let normalized = target.trim().to_lowercase();
+    let normalized = python_strip(target).to_lowercase();
     if normalized.is_empty() {
         return 0;
     }
@@ -214,6 +218,17 @@ mod tests {
         let terms = tokenize_match_terms("/ECS/Prod_web-1/ファ");
         let expected: BTreeSet<String> = ["ecs", "prod", "web", "1"].map(str::to_owned).into();
         assert_eq!(terms, expected);
+    }
+
+    #[test]
+    fn lookup_terms_are_stripped_like_python() {
+        let groups = names(&["/ecs/a-production", "/ecs/z/production"]);
+        let ranked = rank_log_groups(&groups, "\u{1c}production\u{1f}", "", None, None);
+        assert_eq!(ranked, ["/ecs/z/production", "/ecs/a-production"]);
+        assert_eq!(
+            score_log_group_name("/ecs/production", "\u{1c}production\u{1c}", "", None, None),
+            230
+        );
     }
 
     #[test]

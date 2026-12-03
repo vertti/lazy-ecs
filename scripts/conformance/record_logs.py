@@ -42,7 +42,7 @@ SCORE_NAMES = [
     "",
     "/ecs/ファ-production",
 ]
-CLUSTERS = ["", "  ", "PRODUCTION", "production-web", "prod", "ファ", "/web", "a-b"]
+CLUSTERS = ["\x1cproduction\x1f", "\x1d \x1e", "", "  ", "PRODUCTION", "production-web", "prod", "ファ", "/web", "a-b"]
 CONTAINERS = ["", "  ", "WEB", "production-web", "web-backup", "ファ"]
 SERVICES = [None, "", " ", "web", "API", "production-web", "staging-api"]
 FAMILIES = [None, "", " ", "web", "payments", "production-web", "staging-api"]
@@ -97,6 +97,14 @@ RANK_SCENARIOS = [
         [f"/ecs/svc-{n:02d}" for n in (12, 3, 11, 1, 10, 2, 9, 4, 8, 5, 7, 6)],
         "",
         "svc",
+        None,
+        None,
+    ),
+    (
+        "control_char_strip",
+        ["/ecs/a-production", "/ecs/z/production"],
+        "\x1cproduction\x1f",
+        "",
         None,
         None,
     ),

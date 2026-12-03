@@ -21,6 +21,8 @@
 {"args": ["web", "production", "web", null, null], "fn": "score_log_group_name", "ok": 220}
 {"args": ["", "production", "web", null, null], "fn": "score_log_group_name", "ok": 0}
 {"args": ["/ecs/ファ-production", "production", "web", null, null], "fn": "score_log_group_name", "ok": 110}
+{"args": ["/ecs/production-web", "\u001cproduction\u001f", "web", null, null], "fn": "score_log_group_name", "ok": 210}
+{"args": ["/ecs/production-web", "\u001d \u001e", "web", null, null], "fn": "score_log_group_name", "ok": 110}
 {"args": ["/ecs/production-web", "", "web", null, null], "fn": "score_log_group_name", "ok": 110}
 {"args": ["/ecs/production-web", "  ", "web", null, null], "fn": "score_log_group_name", "ok": 110}
 {"args": ["/ecs/production-web", "PRODUCTION", "web", null, null], "fn": "score_log_group_name", "ok": 210}
@@ -57,6 +59,7 @@
 {"args": [["/ecs/production-web-1", "/ecs/production-web-2", "/ecs/production-web-3", "/ecs/production-web-4", "/ecs/production-web-5", "/ecs/production-api-1", "/ecs/production-api-2", "/ecs/production-api-3", "/ecs/production-api-4", "/ecs/generic-1", "/ecs/generic-2", "/ecs/generic-3"], "production", "web", null, null], "fn": "rank_log_groups", "ok": ["/ecs/production-web-1", "/ecs/production-web-2", "/ecs/production-web-3", "/ecs/production-web-4", "/ecs/production-web-5", "/ecs/production-api-1", "/ecs/production-api-2", "/ecs/production-api-3", "/ecs/production-api-4", "/ecs/generic-1"]}
 {"args": [["/ecs/b-web", "/ecs/a-web", "/ecs/c-web", "/ecs/B-web"], "", "web", null, null], "fn": "rank_log_groups", "ok": ["/ecs/B-web", "/ecs/a-web", "/ecs/b-web", "/ecs/c-web"]}
 {"args": [["/ecs/svc-12", "/ecs/svc-03", "/ecs/svc-11", "/ecs/svc-01", "/ecs/svc-10", "/ecs/svc-02", "/ecs/svc-09", "/ecs/svc-04", "/ecs/svc-08", "/ecs/svc-05", "/ecs/svc-07", "/ecs/svc-06"], "", "svc", null, null], "fn": "rank_log_groups", "ok": ["/ecs/svc-01", "/ecs/svc-02", "/ecs/svc-03", "/ecs/svc-04", "/ecs/svc-05", "/ecs/svc-06", "/ecs/svc-07", "/ecs/svc-08", "/ecs/svc-09", "/ecs/svc-10"]}
+{"args": [["/ecs/a-production", "/ecs/z/production"], "\u001cproduction\u001f", "", null, null], "fn": "rank_log_groups", "ok": ["/ecs/z/production", "/ecs/a-production"]}
 {"args": [["/aws/lambda/function", "/other"], "production", "web", null, null], "fn": "rank_log_groups", "ok": []}
 {"args": [[], "production", "web", null, null], "fn": "rank_log_groups", "ok": []}
 {"args": [1700000000000, "hello", "event-1"], "fn": "log_event_key", "ok": "event-1"}

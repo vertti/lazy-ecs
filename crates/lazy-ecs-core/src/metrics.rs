@@ -40,12 +40,12 @@ pub fn metric_statistics(points: &[MetricPoint]) -> Option<MetricStatistics> {
     let maximum = points
         .iter()
         .filter_map(|p| p.maximum)
-        .reduce(f64::max)
+        .reduce(|best, x| if x > best { x } else { best })
         .unwrap_or(0.0);
     let minimum = points
         .iter()
         .filter_map(|p| p.minimum)
-        .reduce(f64::min)
+        .reduce(|best, x| if x < best { x } else { best })
         .unwrap_or(0.0);
 
     Some(MetricStatistics {
@@ -81,9 +81,20 @@ pub fn format_metrics_display(cpu: &MetricStatistics, memory: &MetricStatistics)
 
 fn format_line(label: &str, stats: &MetricStatistics) -> String {
     format!(
-        "{label} Current: {:5.1}%  |  Avg: {:5.1}%  |  Peak: {:5.1}%  |  Low: {:5.1}%",
-        stats.current, stats.average, stats.maximum, stats.minimum
+        "{label} Current: {}%  |  Avg: {}%  |  Peak: {}%  |  Low: {}%",
+        percent(stats.current),
+        percent(stats.average),
+        percent(stats.maximum),
+        percent(stats.minimum)
     )
+}
+
+fn percent(value: f64) -> String {
+    if value.is_nan() {
+        "  nan".to_owned()
+    } else {
+        format!("{value:5.1}")
+    }
 }
 
 #[cfg(test)]
@@ -161,6 +172,38 @@ mod tests {
                 "CPU:    Current:  45.2%  |  Avg:  42.1%  |  Peak:  78.5%  |  Low:  12.3%",
                 "Memory: Current:  82.7%  |  Avg:  75.0%  |  Peak:  95.8%  |  Low:  60.2%",
             ]
+        );
+    }
+
+    #[test]
+    fn extrema_keep_the_first_value_unless_strictly_beaten() {
+        let series = |values: [f64; 2]| {
+            [
+                point(0, None, Some(values[0]), Some(values[0])),
+                point(300, None, Some(values[1]), Some(values[1])),
+            ]
+        };
+        let run = |values| metric_statistics(&series(values)).unwrap();
+        let first_nan = run([f64::NAN, 1.0]);
+        assert!(first_nan.maximum.is_nan() && first_nan.minimum.is_nan());
+        let later_nan = run([1.0, f64::NAN]);
+        assert!((later_nan.maximum - 1.0).abs() < f64::EPSILON);
+        assert!((later_nan.minimum - 1.0).abs() < f64::EPSILON);
+        let pos_first = run([0.0, -0.0]);
+        assert!(pos_first.maximum.is_sign_positive() && pos_first.minimum.is_sign_positive());
+        let neg_first = run([-0.0, 0.0]);
+        assert!(neg_first.maximum.is_sign_negative() && neg_first.minimum.is_sign_negative());
+    }
+
+    #[test]
+    fn display_spells_non_finite_values_like_python() {
+        let lines = format_metrics_display(
+            &stats(f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0),
+            &stats(1.0, 1.0, 1.0, 1.0),
+        );
+        assert_eq!(
+            lines.first().map(String::as_str),
+            Some("CPU:    Current:   nan%  |  Avg:   inf%  |  Peak:  -inf%  |  Low:   1.0%")
         );
     }
 
