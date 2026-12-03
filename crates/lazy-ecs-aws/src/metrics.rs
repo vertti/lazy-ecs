@@ -6,6 +6,7 @@ use lazy_ecs_core::metrics::{MetricPoint, ServiceMetrics};
 use lazy_ecs_core::time::Timestamp;
 
 use crate::config::Aws;
+use crate::ecs_convert;
 use crate::error::{self, AwsError};
 
 const NAMESPACE: &str = "AWS/ECS";
@@ -92,16 +93,12 @@ fn dimension(name: &str, value: &str) -> Dimension {
     Dimension::builder().name(name).value(value).build()
 }
 
-fn from_smithy(at: DateTime) -> Timestamp {
-    let nanos = i32::try_from(at.subsec_nanos()).unwrap_or_default();
-    Timestamp::new(at.secs(), nanos).unwrap_or(Timestamp::MIN)
-}
-
 fn point_from_sdk(datapoint: &Datapoint) -> MetricPoint {
     MetricPoint {
         at: datapoint
             .timestamp()
-            .map_or(Timestamp::MIN, |at| from_smithy(*at)),
+            .and_then(ecs_convert::timestamp)
+            .unwrap_or(Timestamp::MIN),
         average: datapoint.average(),
         maximum: datapoint.maximum(),
         minimum: datapoint.minimum(),
@@ -211,8 +208,14 @@ mod tests {
             let request = metric_request(&client, &query, metric);
             let input = request.as_input();
             let window = (
-                input.get_start_time().map(from_smithy),
-                input.get_end_time().map(from_smithy),
+                input
+                    .get_start_time()
+                    .as_ref()
+                    .and_then(ecs_convert::timestamp),
+                input
+                    .get_end_time()
+                    .as_ref()
+                    .and_then(ecs_convert::timestamp),
             );
             assert_eq!(window, (Some(start), Some(end)), "{metric}");
         }

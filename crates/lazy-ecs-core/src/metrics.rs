@@ -125,6 +125,16 @@ mod tests {
     }
 
     #[test]
+    fn an_infinite_average_stays_infinite() {
+        let points = [
+            point(0, Some(f64::INFINITY), None, None),
+            point(300, Some(1.0), None, None),
+        ];
+        let average = metric_statistics(&points).map(|stats| stats.average);
+        assert_eq!(average, Some(f64::INFINITY));
+    }
+
+    #[test]
     fn no_datapoints_give_nothing() {
         assert_eq!(metric_statistics(&[]), None);
     }
