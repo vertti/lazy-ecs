@@ -7,7 +7,7 @@ use lazy_ecs_core::taskdef::{
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 
 use super::text::TextScreen;
@@ -99,7 +99,7 @@ impl Screen for CompareScreen {
     }
 
     fn title(&self) -> String {
-        "Compare".to_owned()
+        format!("Compare {}:{}", self.current.family, self.current.revision)
     }
 
     fn hints(&self) -> Vec<Hint> {
@@ -153,7 +153,7 @@ fn diff_lines(
         "Comparing: {}:v{} → v{}",
         source.family, source.revision, target.revision
     );
-    let mut lines = vec![Line::styled(heading, theme::HEADER)];
+    let mut lines = vec![Line::styled(escape_control(&heading), theme::HEADER)];
     if changes.is_empty() {
         lines.push(Line::styled(
             "No changes detected between these versions",
@@ -170,23 +170,55 @@ fn diff_lines(
     lines
 }
 
+fn escape_control(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 fn title(text: impl Display) -> Line<'static> {
     Line::styled(
-        format!("{text}:"),
+        format!("{}:", escape_control(&text.to_string())),
         theme::STATUS.add_modifier(Modifier::BOLD),
     )
 }
 
-fn plus(text: impl Display) -> Line<'static> {
-    Line::styled(format!("   + {text}"), Tone::Healthy.style())
+fn signed(sign: char, text: impl Display, style: Style) -> Vec<Line<'static>> {
+    text.to_string()
+        .split('\n')
+        .enumerate()
+        .map(|(index, part)| {
+            let part = escape_control(part);
+            let line = if index == 0 {
+                format!("   {sign} {part}")
+            } else {
+                part
+            };
+            Line::styled(line, style)
+        })
+        .collect()
 }
 
-fn minus(text: impl Display) -> Line<'static> {
-    Line::styled(format!("   - {text}"), Tone::Failure.style())
+fn plus(text: impl Display) -> Vec<Line<'static>> {
+    signed('+', text, Tone::Healthy.style())
 }
 
-fn sides(old: Option<String>, new: Option<String>) -> impl Iterator<Item = Line<'static>> {
-    old.map(minus).into_iter().chain(new.map(plus))
+fn minus(text: impl Display) -> Vec<Line<'static>> {
+    signed('-', text, Tone::Failure.style())
+}
+
+fn sides(old: Option<String>, new: Option<String>) -> Vec<Line<'static>> {
+    [old.map(minus), new.map(plus)]
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect()
 }
 
 fn shown<T: Display>(value: Option<&T>) -> String {
@@ -194,7 +226,7 @@ fn shown<T: Display>(value: Option<&T>) -> String {
 }
 
 fn replaced(label: String, old: String, new: String) -> Vec<Line<'static>> {
-    vec![title(label), minus(old), plus(new)]
+    [vec![title(label)], minus(old), plus(new)].concat()
 }
 
 fn amount<T: Display>(label: String, old: Option<&T>, new: Option<&T>) -> Vec<Line<'static>> {
@@ -263,20 +295,25 @@ fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
 
 fn env_lines(container: &str, change: &KeyChange) -> Vec<Line<'static>> {
     match change {
-        KeyChange::Added { key, value } => vec![
-            title(format!("Environment variable added ({container})")),
+        KeyChange::Added { key, value } => [
+            vec![title(format!("Environment variable added ({container})"))],
             plus(format!("{key}={value}")),
-        ],
-        KeyChange::Removed { key, value } => vec![
-            title(format!("Environment variable removed ({container})")),
+        ]
+        .concat(),
+        KeyChange::Removed { key, value } => [
+            vec![title(format!("Environment variable removed ({container})"))],
             minus(format!("{key}={value}")),
-        ],
-        KeyChange::Changed { key, old, new } => vec![
-            title(format!("Environment variable changed ({container})")),
-            Line::from(format!("   {key}:")),
+        ]
+        .concat(),
+        KeyChange::Changed { key, old, new } => [
+            vec![
+                title(format!("Environment variable changed ({container})")),
+                Line::from(format!("   {}:", escape_control(key))),
+            ],
             minus(old),
             plus(new),
-        ],
+        ]
+        .concat(),
     }
 }
 
@@ -284,14 +321,21 @@ fn secret_lines(container: &str, change: &KeyChange) -> Vec<Line<'static>> {
     match change {
         KeyChange::Changed { key, .. } => vec![
             title(format!("Secret reference changed ({container})")),
-            Line::styled(format!("   {key}: ARN updated"), theme::STATUS),
+            Line::styled(
+                format!("   {}: ARN updated", escape_control(key)),
+                theme::STATUS,
+            ),
         ],
-        KeyChange::Added { key, .. } => {
-            vec![title(format!("Secret added ({container})")), plus(key)]
-        }
-        KeyChange::Removed { key, .. } => {
-            vec![title(format!("Secret removed ({container})")), minus(key)]
-        }
+        KeyChange::Added { key, .. } => [
+            vec![title(format!("Secret added ({container})"))],
+            plus(key),
+        ]
+        .concat(),
+        KeyChange::Removed { key, .. } => [
+            vec![title(format!("Secret removed ({container})"))],
+            minus(key),
+        ]
+        .concat(),
     }
 }
 
@@ -667,8 +711,14 @@ mod tests {
 
     #[test]
     fn plus_lines_are_healthy_and_minus_lines_are_failure() {
-        assert_eq!(plus("x").style, Tone::Healthy.style());
-        assert_eq!(minus("x").style, Tone::Failure.style());
+        assert_eq!(
+            plus("x").first().map(|l| l.style),
+            Some(Tone::Healthy.style())
+        );
+        assert_eq!(
+            minus("x").first().map(|l| l.style),
+            Some(Tone::Failure.style())
+        );
     }
 
     #[test]
@@ -947,6 +997,95 @@ mod tests {
 
     fn rich_diff() -> Box<dyn Screen> {
         opened(rich_current(), Ok(rich_target()))
+    }
+
+    #[test]
+    fn escape_control_shows_control_characters_and_keeps_the_rest() {
+        let cases = [
+            ("a\tb", "a\\tb"),
+            ("a\u{1b}b", "a\\u{1b}b"),
+            ("a\r\nb", "a\\r\\nb"),
+            ("a b ü→", "a b ü→"),
+            ("", ""),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(escape_control(input), expected, "{input:?}");
+        }
+    }
+
+    fn env_changed(old: &str, new: &str) -> TaskDefChange {
+        TaskDefChange::Env {
+            container: "web".to_owned(),
+            change: KeyChange::Changed {
+                key: "CONFIG".to_owned(),
+                old: old.to_owned(),
+                new: new.to_owned(),
+            },
+        }
+    }
+
+    #[test]
+    fn a_line_break_in_a_value_splits_the_row_and_the_sides_differ() {
+        assert_eq!(
+            lines_for(&env_changed("a\nb", "ab")),
+            [
+                "Environment variable changed (web):",
+                "   CONFIG:",
+                "   - a",
+                "b",
+                "   + ab"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tab_in_a_value_differs_from_a_space() {
+        assert_eq!(
+            lines_for(&env_changed("a\tb", "a b")),
+            [
+                "Environment variable changed (web):",
+                "   CONFIG:",
+                "   - a\\tb",
+                "   + a b"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_added_environment_value_with_a_line_break_prints_every_row() {
+        let change = TaskDefChange::Env {
+            container: "web".to_owned(),
+            change: KeyChange::Added {
+                key: "K".to_owned(),
+                value: "x\ny".to_owned(),
+            },
+        };
+        assert_eq!(
+            lines_for(&change),
+            ["Environment variable added (web):", "   + K=x", "y"]
+        );
+    }
+
+    #[test]
+    fn a_command_word_with_a_tab_prints_the_escape() {
+        let change = TaskDefChange::CommandChanged {
+            container: "web".to_owned(),
+            old: Some(vec!["sh".to_owned(), "a\tb".to_owned()]),
+            new: Some(vec!["sh".to_owned(), "a b".to_owned()]),
+        };
+        assert_eq!(
+            lines_for(&change),
+            ["Command changed (web):", "   - sh a\\tb", "   + sh a b"]
+        );
+    }
+
+    #[test]
+    fn the_title_names_the_source_revision_even_when_the_list_lacks_it() {
+        let mut screen = loaded(&[15, 14, 6]);
+        assert_eq!(screen.title(), "Compare web:5");
+        let shown = render(&mut screen, 80, 6);
+        assert!(!shown.contains("(current)"), "{shown}");
+        assert_eq!(loaded(&[5, 4]).title(), "Compare web:5");
     }
 
     #[test]
