@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::service::ServiceScreen;
-use crate::app::{Context, Effect, Hint, Nav, Outcome, Request, Response, Screen, ScreenId};
+use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
 use crate::ui::menu::{Action, Item, Menu};
@@ -51,21 +51,14 @@ impl ClusterScreen {
 
     fn choose(&self, choice: Choice, ctx: &Context) -> Outcome {
         match choice {
-            Choice::Service(service) => Outcome {
-                nav: Nav::Push(Box::new(ServiceScreen::new(
-                    ScreenId::next(),
-                    self.cluster.clone(),
-                    service,
-                ))),
-                ..Outcome::default()
-            },
-            Choice::OpenConsole => Outcome {
-                effects: vec![Effect::OpenUrl(console_url::build_cluster_url(
-                    &ctx.region,
-                    &self.cluster,
-                ))],
-                ..Outcome::default()
-            },
+            Choice::Service(service) => Outcome::push(Box::new(ServiceScreen::new(
+                ScreenId::next(),
+                self.cluster.clone(),
+                service,
+            ))),
+            Choice::OpenConsole => Outcome::effects(vec![Effect::OpenUrl(
+                console_url::build_cluster_url(&ctx.region, &self.cluster),
+            )]),
         }
     }
 }
@@ -91,8 +84,13 @@ impl Screen for ClusterScreen {
         self.cluster.clone()
     }
 
-    fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
-        self.request()
+    fn hints(&self) -> Vec<Hint> {
+        vec![
+            hint("enter", "open"),
+            hint("/", "filter"),
+            hint("o", "console"),
+            hint("r", "reload"),
+        ]
     }
 
     fn is_busy(&self) -> bool {
@@ -103,13 +101,14 @@ impl Screen for ClusterScreen {
         self.page.wants_text_input()
     }
 
+    fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
+        self.request()
+    }
+
     fn on_key(&mut self, key: KeyEvent, ctx: &Context) -> Outcome {
         match self.page.on_key(key) {
             Some(PageEvent::Chosen(choice)) => self.choose(choice, ctx),
-            Some(PageEvent::Reload) => Outcome {
-                effects: self.request(),
-                ..Outcome::default()
-            },
+            Some(PageEvent::Reload) => Outcome::effects(self.request()),
             None => Outcome::default(),
         }
     }
@@ -125,15 +124,6 @@ impl Screen for ClusterScreen {
         Outcome::default()
     }
 
-    fn hints(&self) -> Vec<Hint> {
-        vec![
-            hint("enter", "open"),
-            hint("/", "filter"),
-            hint("o", "console"),
-            hint("r", "reload"),
-        ]
-    }
-
     fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
         self.page.draw(frame, area);
     }
@@ -144,6 +134,7 @@ mod tests {
     use lazy_ecs_core::error::{AwsError, AwsErrorKind};
 
     use super::*;
+    use crate::app::screen::Nav;
     use ratatui::crossterm::event::KeyCode;
 
     use crate::ui::load::Load;
@@ -239,8 +230,8 @@ mod tests {
             ),
             (
                 service("batch", 2, 2, 1),
-                "▲ batch (2/2)",
-                theme::Tone::Warning,
+                "● batch (2/2)",
+                theme::Tone::Pending,
             ),
         ];
         for (svc, text, tone) in cases {

@@ -6,6 +6,7 @@ use ratatui::text::Span;
 pub(crate) enum Tone {
     Healthy,
     Warning,
+    Pending,
     Failure,
 }
 
@@ -14,6 +15,7 @@ impl Tone {
         match self {
             Self::Healthy => "✓",
             Self::Warning => "▲",
+            Self::Pending => "●",
             Self::Failure => "✗",
         }
     }
@@ -21,7 +23,7 @@ impl Tone {
     pub(crate) const fn style(self) -> Style {
         match self {
             Self::Healthy => Style::new().fg(Color::Green),
-            Self::Warning => Style::new().fg(Color::Yellow),
+            Self::Warning | Self::Pending => Style::new().fg(Color::Yellow),
             Self::Failure => Style::new().fg(Color::Red),
         }
     }
@@ -34,7 +36,8 @@ impl Tone {
 pub(crate) const fn health_tone(health: ServiceHealth) -> Tone {
     match health {
         ServiceHealth::Healthy => Tone::Healthy,
-        ServiceHealth::Scaling | ServiceHealth::Pending => Tone::Warning,
+        ServiceHealth::Scaling => Tone::Warning,
+        ServiceHealth::Pending => Tone::Pending,
         ServiceHealth::OverScaled => Tone::Failure,
     }
 }
@@ -55,7 +58,7 @@ mod tests {
 
     #[test]
     fn every_symbol_is_one_cell_wide() {
-        for tone in [Tone::Healthy, Tone::Warning, Tone::Failure] {
+        for tone in [Tone::Healthy, Tone::Warning, Tone::Pending, Tone::Failure] {
             assert_eq!(tone.span().width(), 1, "{tone:?}");
         }
     }
@@ -65,7 +68,7 @@ mod tests {
         let cases = [
             (ServiceHealth::Healthy, Tone::Healthy),
             (ServiceHealth::Scaling, Tone::Warning),
-            (ServiceHealth::Pending, Tone::Warning),
+            (ServiceHealth::Pending, Tone::Pending),
             (ServiceHealth::OverScaled, Tone::Failure),
         ];
         for (health, tone) in cases {
@@ -74,12 +77,11 @@ mod tests {
     }
 
     #[test]
-    fn tones_differ_in_symbol_and_colour() {
-        let tones = [Tone::Healthy, Tone::Warning, Tone::Failure];
+    fn tones_differ_in_symbol() {
+        let tones = [Tone::Healthy, Tone::Warning, Tone::Pending, Tone::Failure];
         for (index, a) in tones.iter().enumerate() {
             for b in tones.iter().skip(index.saturating_add(1)) {
                 assert_ne!(a.symbol(), b.symbol());
-                assert_ne!(a.style(), b.style());
             }
         }
     }

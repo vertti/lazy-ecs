@@ -4,7 +4,7 @@ use ratatui::layout::Rect;
 use ratatui::text::Line;
 
 use super::cluster::ClusterScreen;
-use crate::app::{Context, Effect, Hint, Nav, Outcome, Request, Response, Screen, ScreenId};
+use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
 use crate::ui::menu::{Item, Menu};
@@ -63,14 +63,10 @@ impl Screen for ClustersScreen {
 
     fn on_key(&mut self, key: KeyEvent, _ctx: &Context) -> Outcome {
         match self.page.on_key(key) {
-            Some(PageEvent::Chosen(cluster)) => Outcome {
-                nav: Nav::Push(Box::new(ClusterScreen::new(ScreenId::next(), cluster))),
-                ..Outcome::default()
-            },
-            Some(PageEvent::Reload) => Outcome {
-                effects: self.request(),
-                ..Outcome::default()
-            },
+            Some(PageEvent::Chosen(cluster)) => {
+                Outcome::push(Box::new(ClusterScreen::new(ScreenId::next(), cluster)))
+            }
+            Some(PageEvent::Reload) => Outcome::effects(self.request()),
             None => Outcome::default(),
         }
     }
@@ -105,6 +101,7 @@ mod tests {
     use lazy_ecs_core::service::Service;
 
     use super::*;
+    use crate::app::screen::Nav;
     use ratatui::crossterm::event::KeyCode;
 
     use crate::ui::load::Load;

@@ -29,6 +29,7 @@ pub(crate) struct Menu<V> {
     filtering: bool,
     selected: usize,
     page: usize,
+    offset: usize,
 }
 
 impl<V: Clone + PartialEq> Menu<V> {
@@ -41,6 +42,7 @@ impl<V: Clone + PartialEq> Menu<V> {
             filtering: false,
             selected: 0,
             page: 1,
+            offset: 0,
         }
     }
 
@@ -217,8 +219,11 @@ impl<V: Clone + PartialEq> Menu<V> {
         let list = List::new(rows)
             .highlight_style(theme::SELECTED)
             .highlight_symbol("> ");
-        let mut state = ListState::default().with_selected(Some(self.selected));
+        let mut state = ListState::default()
+            .with_offset(self.offset)
+            .with_selected(Some(self.selected));
         frame.render_stateful_widget(list, list_area, &mut state);
+        self.offset = state.offset();
     }
 }
 
@@ -453,6 +458,30 @@ mod tests {
         press(&mut menu, KeyCode::Char('/'));
         type_text(&mut menu, "zzz");
         insta::assert_snapshot!("no_match", render(&mut menu, 40, 4));
+    }
+
+    #[test]
+    fn moving_up_moves_the_cursor_without_scrolling_the_window() {
+        let names: Vec<String> = (0..30).map(|n| format!("item-{n:02}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut menu = menu(&refs);
+        render(&mut menu, 30, 10);
+        for _ in 0..15 {
+            press(&mut menu, KeyCode::Down);
+        }
+        let before = render(&mut menu, 30, 10);
+        for _ in 0..3 {
+            press(&mut menu, KeyCode::Up);
+        }
+        let after = render(&mut menu, 30, 10);
+        let first = |text: &str| text.lines().next().unwrap_or_default().to_owned();
+        let cursor_row = |text: &str| text.lines().position(|line| line.starts_with('>'));
+        assert_eq!(first(&before), first(&after), "{before}\n--\n{after}");
+        assert_eq!(
+            cursor_row(&before).map(|row| row - 3),
+            cursor_row(&after),
+            "{before}\n--\n{after}"
+        );
     }
 
     #[test]

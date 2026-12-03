@@ -45,6 +45,29 @@ pub(crate) struct Outcome {
     pub(crate) status: Option<String>,
 }
 
+impl Outcome {
+    pub(crate) fn push(screen: Box<dyn Screen>) -> Self {
+        Self {
+            nav: Nav::Push(screen),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn effects(effects: Vec<Effect>) -> Self {
+        Self {
+            effects,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn status(text: String) -> Self {
+        Self {
+            status: Some(text),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) enum Nav {
     #[default]

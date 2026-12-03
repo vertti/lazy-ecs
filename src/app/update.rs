@@ -502,10 +502,7 @@ mod tests {
     fn an_outcome_status_is_copied_to_the_model() {
         let log = Log::default();
         let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
-        let outcome = Outcome {
-            status: Some("from outcome".to_owned()),
-            ..Outcome::default()
-        };
+        let outcome = Outcome::status("from outcome".to_owned());
         apply(&mut model, outcome, true);
         assert_eq!(model.status.as_deref(), Some("from outcome"));
         apply(&mut model, Outcome::default(), true);
