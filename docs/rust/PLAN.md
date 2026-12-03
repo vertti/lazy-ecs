@@ -204,6 +204,7 @@ Each has a default. Work proceeds on the defaults unless the owner says otherwis
 | 13 | Startup credential check                                                | Load credentials before the first frame and exit with code 2 and a fixed message when that fails                                                | Start the UI at once and show credential errors on the first screen                          |
 | 14 | `aws login` profiles (`credentials-login` feature of aws-config)        | Off until I2 measures what it adds to the binary                                                                                                | On                                                                                           |
 | 15 | Startup credential errors                                               | Fixed texts, the SDK reason is not printed                                                                                                      | Print the SDK error chain, after checking each provider's error text for credential material |
+| 16 | Failure analysis view (D21)                                             | Enter on a task history row opens it                                                                                                            | Leave it unreachable as in Python and delete the ported view                                 |
 
 ## Follow-ups
 
