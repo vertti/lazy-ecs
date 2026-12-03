@@ -1,0 +1,8 @@
+---
+source: src/screens/history.rs
+expression: "render(&mut screen, 20, 5)"
+---
+ServiceNotFoundExcep
+tion: Service not
+found.
+Press r to retry
