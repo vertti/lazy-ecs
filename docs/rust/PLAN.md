@@ -69,15 +69,15 @@ Wave 1 runs in three steps, because some units call functions another unit write
 
 Each unit replaces one or more stub files from B1 and owns only those.
 
-| Unit | Scope                                                                                  | Python to read                                            | Owns                                         |
-| ---- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
-| S2   | Service screen: task list, actions, force deployment confirmation, open in console     | `features/service/ui.py`, `tests/test_service_ui.py`      | `src/screens/service.rs`                     |
-| S3   | Task screen: details panel, action list, per-container actions, stop task confirmation | `features/task/ui.py`, `tests/test_task_ui.py`            | `src/screens/task.rs`                        |
-| S4   | Events view, metrics view                                                              | `features/service/ui.py`, `tests/test_service_ui.py`      | `src/screens/{events,metrics}.rs`            |
-| S5   | Task history view with failure analysis                                                | `features/task/ui.py`, `tests/test_task_history_ui.py`    | `src/screens/history.rs`                     |
-| S6   | Revision picker and diff view                                                          | `features/task/ui.py`, `tests/test_task_comparison_ui.py` | `src/screens/compare.rs`                     |
-| S7   | Environment, secrets, ports and volumes views                                          | `features/container/ui.py`, `tests/test_container_ui.py`  | `src/screens/{env,secrets,ports,volumes}.rs` |
-| S8   | Log view: recent events, live tail, filter input, clear filter, log group discovery    | `features/container/ui.py`, `tests/test_container_ui.py`  | `src/screens/logs.rs`                        |
+| Unit | Scope                                                                                  | Python to read                                            | Owns                              |
+| ---- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------- |
+| S2   | Service screen: task list, actions, force deployment confirmation, open in console     | `features/service/ui.py`, `tests/test_service_ui.py`      | `src/screens/service.rs`          |
+| S3   | Task screen: details panel, action list, per-container actions, stop task confirmation | `features/task/ui.py`, `tests/test_task_ui.py`            | `src/screens/task.rs`             |
+| S4   | Events view, metrics view                                                              | `features/service/ui.py`, `tests/test_service_ui.py`      | `src/screens/{events,metrics}.rs` |
+| S5   | Task history view with failure analysis                                                | `features/task/ui.py`, `tests/test_task_history_ui.py`    | `src/screens/history.rs`          |
+| S6   | Revision picker and diff view                                                          | `features/task/ui.py`, `tests/test_task_comparison_ui.py` | `src/screens/compare.rs`          |
+| S7   | Environment, secrets, ports and volumes views                                          | `features/container/ui.py`, `tests/test_container_ui.py`  | `src/screens/container.rs`        |
+| S8   | Log view: recent events, live tail, filter input, clear filter, log group discovery    | `features/container/ui.py`, `tests/test_container_ui.py`  | `src/screens/logs.rs`             |
 
 Screen constructors, fixed by B1 so parents and children can be written at the same time:
 

@@ -105,7 +105,6 @@ fn apply(model: &mut Model, outcome: Outcome, from_top: bool) -> Vec<Effect> {
             model.screens.push(screen);
         }
         Nav::Pop => pop_top(model, &mut effects),
-        Nav::Quit => effects.push(Effect::Quit),
     }
     effects
 }

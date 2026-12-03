@@ -19,7 +19,7 @@ A screen is a state machine plus a draw function. It never does I/O. It asks for
 1. `new(id, ...)` stores the arguments. No work.
 2. `on_enter(ctx)` returns the effects that load the screen's data.
 3. `on_response(response, ctx)` stores the result and may return more effects.
-4. `on_key(key, ctx)` changes state and returns an `Outcome`: stay, push a child, pop, or quit, plus effects.
+4. `on_key(key, ctx)` changes state and returns an `Outcome`: stay, push a child or pop, plus effects.
 5. `draw(frame, area, ctx)` renders the current state.
 
 `is_busy()` returns true while the screen is loading or tailing. The runtime only ticks the loading indicator while some screen is busy.

@@ -1,0 +1,28 @@
+---
+source: src/screens/task.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Task ARN: arn:aws:ecs:eu-west-1:123456789012:task/production/abc123def456789
+Task Definition: web-api:5
+Status: RUNNING
+Version: ✓ Desired version
+Created: 2024-03-10 12:34:56 +00:00
+Started: 2024-03-10 12:35:00 +00:00
+Containers (2):
+app  CPU 256  Memory 512  registry.example.com/team/app:1.2.3
+sidecar  CPU N/A  Memory 128 (soft)  registry.example.com/team/sidecar:1.2.3
+> Show logs (tail) for container 'app'
+  Show environment variables for 'app'
+  Show secrets for 'app'
+  Show port mappings for 'app'
+  Show volume mounts for 'app'
+  Show logs (tail) for container 'sidecar'
+  Show environment variables for 'sidecar'
+  Show secrets for 'sidecar'
+  Show port mappings for 'sidecar'
+  Show volume mounts for 'sidecar'
+  [d] Show task details
+  [h] Show task history and failures
+  [c] Compare task definitions
+  [o] Open in AWS console
+  [s] Stop task
