@@ -4,6 +4,6 @@ expression: "render(&mut stopped_first, 20, 5)"
 ---
 Showing 2 of 2 fetch
 Stopped task history
-    Status    Task I
-> ✗ STOPPED   failed
+    Status         T
+> ✗ STOPPED        f
 Summary: 0 running,

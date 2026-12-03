@@ -4,11 +4,11 @@ expression: "render(&mut screen, 80, 24)"
 ---
 Showing 4 of 4 fetched tasks.
 Stopped task history fetch is capped at 50 tasks.
-    Status    Task ID      Revision Created     Status Details
-> ✓ RUNNING   running-task v6       01/15 12:00 Task is currently running
-  ✗ STOPPED   failed-task  v5       01/15 11:30 Container 'web-api' killed due t
-  ✗ STOPPED   scheduler-ta v5       01/15 10:00 Task stopped by service schedule
-  ✗ STOPPED   undated-task v5       Unknown     Task manually stopped by user
+    Status         Task ID      Revision Created     Status Details
+> ✓ RUNNING        running-task v6       01/15 12:00 Task is currently running
+  ✗ STOPPED        failed-task  v5       01/15 11:30 Container 'web-api' killed
+  ✗ STOPPED        scheduler-ta v5       01/15 10:00 Task stopped by service sch
+  ✗ STOPPED        undated-task v5       Unknown     Task manually stopped by us
 
 
 Summary: 1 running, 3 stopped/failed
