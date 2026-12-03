@@ -113,6 +113,7 @@ pub enum Msg {
     Key(KeyEvent),
     Tick,
     Aws { origin: ScreenId, response: Response },
+    Status(String),                                  // from the runtime, for the status line
 }
 
 pub enum Effect {
@@ -142,17 +143,17 @@ pub struct Context {
     pub time_zone: TimeZone,
 }
 
-pub struct Outcome { pub nav: Nav, pub effects: Vec<Effect> }
+pub struct Outcome { pub nav: Nav, pub effects: Vec<Effect>, pub status: Option<String> }
 pub enum Nav { Stay, Push(Box<dyn Screen>), Pop, Quit }
 ```
 
-`Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line and a tick counter. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
+`Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line, a tick counter and whether the help overlay is open. A screen sets the status line by returning `status` in its `Outcome`, the runtime sets it with `Msg::Status` (a browser that would not open), and the next key press clears it. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
 
 The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(EventsScreen::new(cluster, service))` and nothing else needs to know the new type exists. That property is what lets eight agents write eight screens in parallel without merge conflicts.
 
 `Request` and `Response` have one variant per `Aws` method, with the same name in both. `Response` has two more for live tail, `LogTail { generation, events }` and `LogTailEnded { generation, error }`, so a screen receives everything through `on_response`. The screen picks the generation number when it starts a tail and the runtime copies it into every message of that tail. A screen that restarts its tail with a new filter ignores messages that carry an old number, because aborting a task does not remove what it already queued. A screen makes its own id with `ScreenId::next()` and its parent passes one to the child's constructor.
 
-`runtime.rs` owns the terminal and the tokio runtime (current-thread). It selects over the crossterm event stream, an mpsc channel of `Msg` from spawned effect tasks, and a tick interval that only runs while a screen reports it is loading or tailing. It draws once after each handled message. Live tail runs as a spawned task that the runtime aborts on `StopTail` or when its screen is popped.
+`main.rs` refuses to start when stdout is not a terminal: one line on stderr and exit code 1, after the startup check so that a credential failure still exits with 2. `runtime.rs` owns the terminal and the tokio runtime (current-thread). It selects over the crossterm event stream, an mpsc channel of `Msg` from spawned effect tasks, and a tick interval that only runs while a screen reports it is loading or tailing. It draws once after each handled message. Live tail runs as a spawned task that the runtime aborts on `StopTail` or when its screen is popped.
 
 `draw` takes `&mut self` only because ratatui's stateful widgets update scroll offsets during render. It changes nothing else.
 
