@@ -20,7 +20,7 @@ Write the test first, watch it fail, then write the smallest code that passes. P
 
 ```bash
 cargo nextest run -p lazy-ecs-core   # fast loop on the core crate
-cargo nextest run                    # all tests
+cargo nextest run --workspace        # all tests
 cargo insta review                   # accept or reject changed screen snapshots
 mise run fmt                         # rustfmt and dprint checks
 mise run lint                        # clippy -D warnings and the layering check

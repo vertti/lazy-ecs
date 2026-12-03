@@ -63,7 +63,7 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 
 - Service events: the 20 most recent events, newest first, labelled as deployment, scaling, failure or other.
 - Metrics: CPU and memory utilization of a service over the last hour, with current, average, peak and low values.
-- Task history: running tasks and up to 50 stopped ones, with a summary and the reason each task stopped. Enter on a row opens the failure analysis for that task, which recognizes exit codes such as 137 (out of memory).
+- Task history: running tasks and up to 50 stopped ones, with a summary and the reason each task stopped. Enter on a row opens the failure analysis for that task, which recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so).
 - Task definition comparison: pick another revision of the task's family and see what changed: images, CPU and memory, environment variables, secret references (names only), ports, commands, entry points and volume mounts.
 
 ```text
@@ -155,17 +155,27 @@ Two actions change anything. Both ask for confirmation, and the dialog names the
 
 Keys that work on every screen:
 
-| Key                        | Action                                                     |
-| -------------------------- | ---------------------------------------------------------- |
-| `↑` `↓` or `j` `k`         | Move                                                       |
-| `PgUp` `PgDn` `Home` `End` | Move by a page, or to the first or last row                |
-| `Enter`                    | Open the selected row                                      |
-| `/`                        | Filter the list. `Enter` keeps the filter, `Esc` clears it |
-| `r`                        | Reload the screen                                          |
-| `Esc` or `b`               | Go back                                                    |
-| `?`                        | Show help. Any key closes it                               |
-| `q`                        | Quit                                                       |
-| `Ctrl-C`                   | Quit, also while typing in a filter                        |
+| Key                        | Action                                      |
+| -------------------------- | ------------------------------------------- |
+| `↑` `↓` or `j` `k`         | Move or scroll                              |
+| `PgUp` `PgDn` `Home` `End` | Move by a page, or to the first or last row |
+| `Esc` or `b`               | Go back                                     |
+| `?`                        | Show help. Any key closes it                |
+| `q`                        | Quit                                        |
+| `Ctrl-C`                   | Quit, also while typing in a filter         |
+
+Keys on lists (clusters, services, tasks, task history, revisions):
+
+| Key     | Action                                                                                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| `Enter` | Open the selected row                                                                                       |
+| `/`     | Filter the list. `Esc` clears the filter while you type it. After `Enter` keeps the filter, `Esc` goes back |
+
+Reload:
+
+| Key | Action                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `r` | Reload lists and the views loaded from AWS: service events, metrics and a task definition diff. Does nothing on fixed views: task details, failure details, environment, secrets, ports and volumes. On the logs screen it only retries a failed fetch |
 
 While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
 
@@ -253,7 +263,9 @@ target/release/lazy-ecs
 ## AWS authentication
 
 ```text
-lazy-ecs [OPTIONS]
+A fast terminal UI for browsing and managing Amazon ECS
+
+Usage: lazy-ecs [OPTIONS]
 
 Options:
       --profile <NAME>   AWS profile to use for authentication
@@ -262,7 +274,7 @@ Options:
   -V, --version          Print version
 ```
 
-lazy-ecs uses the standard AWS SDK credential chain: environment keys, the shared config and credentials files, web identity, container credentials and the instance metadata service. Profiles with `role_arn`, `credential_process` and SSO work. The credentials load once at startup, before the screen opens.
+lazy-ecs uses the standard AWS SDK credential chain: environment keys, the shared config and credentials files, web identity, container credentials and the instance metadata service. Profiles with `role_arn`, `credential_process` and SSO work. lazy-ecs checks that the credentials can be loaded before the screen opens. The SDK resolves them again for the first request and refreshes them when the provider supports it.
 
 ### Profile
 
@@ -283,6 +295,7 @@ lazy-ecs picks the region in this order:
 2. `AWS_REGION`
 3. `AWS_DEFAULT_REGION`
 4. The region in the selected profile.
+5. The EC2 instance metadata service (IMDS).
 
 When no region resolves, lazy-ecs prints a message that names the flag and both variables, and exits with code 2. It also exits with code 2 when the credentials cannot be loaded.
 
@@ -292,7 +305,7 @@ When no region resolves, lazy-ecs prints a message that names the flag and both 
 aws-vault exec your-profile -- lazy-ecs
 ```
 
-aws-vault puts temporary credentials and the region in the environment. The header shows the value of `AWS_VAULT` as the profile name. Those credentials expire, so start lazy-ecs again after they do.
+aws-vault puts temporary credentials and the region in the environment. The header shows the value of `AWS_VAULT` as the profile name. Those credentials expire. When they do, lazy-ecs shows: "Your AWS credentials have expired. Start lazy-ecs again with fresh credentials. Under aws-vault, `exec --server` keeps them refreshed." Start lazy-ecs again with fresh credentials.
 
 If you use `credential_process = aws-vault export --format=json your-profile` in `~/.aws/config`, run `lazy-ecs --profile your-profile` instead.
 
