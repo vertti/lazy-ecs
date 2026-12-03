@@ -1,0 +1,14 @@
+---
+source: src/screens/history.rs
+expression: "render(&mut detail(), 80, 24)"
+---
+Failure Analysis
+Task: failed-task (v5)
+Created: 2024-01-15 11:30:00 +00:00
+Stopped: 2024-01-15 11:35:00 +00:00
+
+Container 'web-api' killed due to out of memory (OOM)
+
+Container Details:
+  • web-api: exit code 137
+    Reason: OutOfMemoryError: Container killed due to memory usage

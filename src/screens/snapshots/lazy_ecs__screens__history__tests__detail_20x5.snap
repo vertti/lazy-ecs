@@ -1,0 +1,9 @@
+---
+source: src/screens/history.rs
+expression: "render(&mut detail(), 20, 5)"
+---
+Failure Analysis
+Task: failed-task
+(v5)
+Created: 2024-01-15
+11:30:00 +00:00
