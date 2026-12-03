@@ -1,0 +1,15 @@
+---
+source: src/screens/task.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Task ARN: arn:aws:ecs:eu-west-1:123456789012:task/production/abc123def456789
+Task Definition: web-api:5
+Status: RUNNING
+Version: ✗ Outdated version
+Created: 2024-03-10 12:34:56 +00:00
+Started: 2024-03-10 12:35:00 +00:00
+No containers found
+> [h] Show task history and failures
+  [c] Compare task definitions
+  [o] Open in AWS console
+  [s] Stop task

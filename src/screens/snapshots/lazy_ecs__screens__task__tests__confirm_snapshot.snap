@@ -1,0 +1,27 @@
+---
+source: src/screens/task.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Task ARN: arn:aws:ecs:eu-west-1:123456789012:task/production/abc123def456789
+Task Definition: web-api:5
+Status: RUNNING
+Version: ✓ Desired version
+Created: 2024-03-10 12:34:56 +00:00
+Started: 2024-03-10 12:35:00 +00:00
+Containers (2):
+app  CPU 2┌ Confirm ─────────────────────────────────────────────────┐
+sidecar  C│Stop task                                                 │:1.2.3
+> Show log│Target:  abc123de in service web                          │
+  Show env│Account: 123456789012                                     │
+  Show sec│Region:  eu-west-1                                        │
+  Show por│                                                          │
+  Show vol│ECS will start a replacement task to maintain the         │
+  Show log│service's desired count.                                  │
+  Show env│                                                          │
+  Show sec│[ Yes (y) ]  [ No (n) ]                                   │
+  Show por└──────────────────────────────────────────────────────────┘
+  Show volume mounts for 'sidecar'
+  [h] Show task history and failures
+  [c] Compare task definitions
+  [o] Open in AWS console
+  [s] Stop task
