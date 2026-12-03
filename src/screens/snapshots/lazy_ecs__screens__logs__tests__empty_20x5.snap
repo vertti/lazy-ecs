@@ -1,0 +1,6 @@
+---
+source: src/screens/logs.rs
+expression: "render(&mut screen, 20, 5)"
+---
+Tailing logs
+(following)
