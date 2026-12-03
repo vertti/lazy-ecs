@@ -1,6 +1,5 @@
 use lazy_ecs_core::arn::short_task_id;
 use lazy_ecs_core::console_url;
-use lazy_ecs_core::service::Service;
 use lazy_ecs_core::task::{DetailContainer, Task, TaskDetails, task_details};
 use lazy_ecs_core::taskdef::{ContainerDefinition, TaskDefinition};
 use ratatui::Frame;
@@ -10,12 +9,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use super::compare::CompareScreen;
-use super::env::EnvScreen;
+use super::container::{self, ContainerView};
 use super::history::HistoryScreen;
 use super::logs::LogsScreen;
-use super::ports::PortsScreen;
-use super::secrets::SecretsScreen;
-use super::volumes::VolumesScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
@@ -31,10 +27,7 @@ const STOP_REASON: &str = "Stopped via lazy-ecs";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ContainerAction {
     Logs,
-    Env,
-    Secrets,
-    Ports,
-    Volumes,
+    View(ContainerView),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +52,8 @@ pub(crate) struct TaskScreen {
     task_arn: String,
     load: Load<Loaded>,
     task: Option<(Task, TaskDefinition)>,
-    fetched_service: Option<Service>,
+    service_answered: bool,
+    desired_arn: Option<String>,
     menu: Menu<Choice>,
     confirm: Option<Confirm>,
     stopping: bool,
@@ -81,7 +75,8 @@ impl TaskScreen {
             task_arn,
             load: Load::Loading,
             task: None,
-            fetched_service: None,
+            service_answered: false,
+            desired_arn: None,
             menu: Menu::new("No containers found", actions),
             confirm: None,
             stopping: false,
@@ -91,7 +86,8 @@ impl TaskScreen {
     fn request(&mut self) -> Vec<Effect> {
         self.load = Load::Loading;
         self.task = None;
-        self.fetched_service = None;
+        self.service_answered = false;
+        self.desired_arn = None;
         vec![
             Effect::Aws {
                 origin: self.id,
@@ -118,13 +114,16 @@ impl TaskScreen {
         if !self.load.is_loading() {
             return;
         }
-        let (Some((task, definition)), Some(service)) = (&self.task, &self.fetched_service) else {
+        let Some((task, definition)) = &self.task else {
             return;
         };
+        if !self.service_answered {
+            return;
+        }
         let details = task_details(
             task,
             definition,
-            service.task_definition_arn.as_deref(),
+            self.desired_arn.as_deref(),
             &ctx.time_zone,
         );
         let loaded = Loaded {
@@ -147,11 +146,9 @@ impl TaskScreen {
             Response::TaskWithDefinition(Err(err)) | Response::Service(Err(err)) => {
                 self.fail(err.message);
             }
-            Response::Service(Ok(Some(service))) => {
-                self.fetched_service = Some(service);
-            }
-            Response::Service(Ok(None)) => {
-                self.fail(format!("Could not fetch service {}", self.service));
+            Response::Service(Ok(service)) => {
+                self.service_answered = true;
+                self.desired_arn = service.and_then(|service| service.task_definition_arn);
             }
             _ => {}
         }
@@ -231,20 +228,15 @@ impl TaskScreen {
         definition: &TaskDefinition,
     ) -> Outcome {
         let id = ScreenId::next();
-        let container = container.clone();
         let screen: Box<dyn Screen> = match action {
             ContainerAction::Logs => Box::new(LogsScreen::new(
                 id,
                 self.cluster.clone(),
-                self.service.clone(),
                 self.task_arn.clone(),
-                container,
+                container.clone(),
             )),
-            ContainerAction::Env => Box::new(EnvScreen::new(id, container)),
-            ContainerAction::Secrets => Box::new(SecretsScreen::new(id, container)),
-            ContainerAction::Ports => Box::new(PortsScreen::new(id, container)),
-            ContainerAction::Volumes => {
-                Box::new(VolumesScreen::new(id, container, definition.clone()))
+            ContainerAction::View(view) => {
+                Box::new(container::screen(id, view, container, definition))
             }
         };
         Outcome::push(screen)
@@ -261,19 +253,19 @@ fn container_items(containers: &[ContainerDefinition]) -> Vec<Item<Choice>> {
                 format!("Show logs (tail) for container '{name}'"),
             ),
             (
-                ContainerAction::Env,
+                ContainerAction::View(ContainerView::Environment),
                 format!("Show environment variables for '{name}'"),
             ),
             (
-                ContainerAction::Secrets,
+                ContainerAction::View(ContainerView::Secrets),
                 format!("Show secrets for '{name}'"),
             ),
             (
-                ContainerAction::Ports,
+                ContainerAction::View(ContainerView::Ports),
                 format!("Show port mappings for '{name}'"),
             ),
             (
-                ContainerAction::Volumes,
+                ContainerAction::View(ContainerView::Volumes),
                 format!("Show volume mounts for '{name}'"),
             ),
         ];
@@ -700,12 +692,20 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_service_fails() {
+    fn a_missing_service_still_shows_the_task_as_outdated() {
         let mut screen = fresh();
-        screen.on_response(Response::Service(Ok(None)), &test_context());
+        let ctx = test_context();
+        screen.on_response(Response::Service(Ok(None)), &ctx);
+        screen.on_response(
+            Response::TaskWithDefinition(Ok(Some((task(), two_containers())))),
+            &ctx,
+        );
+        let Load::Ready(loaded) = &screen.load else {
+            panic!("not ready: {:?}", screen.load);
+        };
         assert_eq!(
-            screen.load,
-            Load::Failed("Could not fetch service web".to_owned())
+            loaded.lines.get(3).map(ToString::to_string).as_deref(),
+            Some("Version: ✗ Outdated version")
         );
     }
 
@@ -764,13 +764,30 @@ mod tests {
     }
 
     #[test]
-    fn every_container_row_pushes_a_screen() {
-        for rows in 0..10 {
+    fn every_container_row_opens_its_screen() {
+        let titles = [
+            "app",
+            "app environment",
+            "app secrets",
+            "app ports",
+            "app volumes",
+            "sidecar",
+            "sidecar environment",
+            "sidecar secrets",
+            "sidecar ports",
+            "sidecar volumes",
+        ];
+        for (rows, title) in titles.into_iter().enumerate() {
             let mut screen = loaded();
             for _ in 0..rows {
                 press(&mut screen, KeyCode::Down);
             }
-            assert!(pushes(&press(&mut screen, KeyCode::Enter)), "row {rows}");
+            let outcome = press(&mut screen, KeyCode::Enter);
+            assert!(outcome.effects.is_empty(), "row {rows}");
+            let Nav::Push(pushed) = outcome.nav else {
+                panic!("row {rows} pushed nothing");
+            };
+            assert_eq!(pushed.title(), title, "row {rows}");
         }
     }
 
