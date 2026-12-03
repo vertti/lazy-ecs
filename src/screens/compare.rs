@@ -197,58 +197,18 @@ fn replaced(label: String, old: String, new: String) -> Vec<Line<'static>> {
     vec![title(label), minus(old), plus(new)]
 }
 
-fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
-    match change {
-        TaskDefChange::TaskCpuChanged { .. }
-        | TaskDefChange::TaskMemoryChanged { .. }
-        | TaskDefChange::ImageChanged { .. }
-        | TaskDefChange::ContainerCpuChanged { .. }
-        | TaskDefChange::ContainerMemoryChanged { .. } => value_lines(change),
-        TaskDefChange::Env { container, change } => env_lines(container, change),
-        TaskDefChange::Secret { container, change } => secret_lines(container, change),
-        TaskDefChange::PortsChanged {
-            container,
-            old,
-            new,
-        } => ports_lines(container, old, new),
-        TaskDefChange::CommandChanged {
-            container,
-            old,
-            new,
-        } => words_lines(
-            format!("Command changed ({container})"),
-            old.as_deref(),
-            new.as_deref(),
-        ),
-        TaskDefChange::EntrypointChanged {
-            container,
-            old,
-            new,
-        } => words_lines(
-            format!("Entrypoint changed ({container})"),
-            old.as_deref(),
-            new.as_deref(),
-        ),
-        TaskDefChange::VolumesChanged {
-            container,
-            old,
-            new,
-        } => volumes_lines(container, old, new),
-    }
+fn amount<T: Display>(label: String, old: Option<&T>, new: Option<&T>) -> Vec<Line<'static>> {
+    replaced(label, shown(old), shown(new))
 }
 
-fn value_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
+fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
     match change {
-        TaskDefChange::TaskCpuChanged { old, new } => replaced(
-            "Task CPU changed".to_owned(),
-            shown(old.as_ref()),
-            shown(new.as_ref()),
-        ),
-        TaskDefChange::TaskMemoryChanged { old, new } => replaced(
-            "Task Memory changed".to_owned(),
-            shown(old.as_ref()),
-            shown(new.as_ref()),
-        ),
+        TaskDefChange::TaskCpuChanged { old, new } => {
+            amount("Task CPU changed".to_owned(), old.as_ref(), new.as_ref())
+        }
+        TaskDefChange::TaskMemoryChanged { old, new } => {
+            amount("Task Memory changed".to_owned(), old.as_ref(), new.as_ref())
+        }
         TaskDefChange::ImageChanged {
             container,
             old,
@@ -262,21 +222,42 @@ fn value_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
             container,
             old,
             new,
-        } => replaced(
+        } => amount(
             format!("Container CPU changed ({container})"),
-            shown(old.as_ref()),
-            shown(new.as_ref()),
+            old.as_ref(),
+            new.as_ref(),
         ),
         TaskDefChange::ContainerMemoryChanged {
             container,
             old,
             new,
-        } => replaced(
+        } => amount(
             format!("Container Memory changed ({container})"),
-            shown(old.as_ref()),
-            shown(new.as_ref()),
+            old.as_ref(),
+            new.as_ref(),
         ),
-        _ => Vec::new(),
+        TaskDefChange::Env { container, change } => env_lines(container, change),
+        TaskDefChange::Secret { container, change } => secret_lines(container, change),
+        TaskDefChange::PortsChanged {
+            container,
+            old,
+            new,
+        } => ports_lines(container, old, new),
+        TaskDefChange::CommandChanged {
+            container,
+            old,
+            new,
+        } => words_lines("Command", container, old.as_deref(), new.as_deref()),
+        TaskDefChange::EntrypointChanged {
+            container,
+            old,
+            new,
+        } => words_lines("Entrypoint", container, old.as_deref(), new.as_deref()),
+        TaskDefChange::VolumesChanged {
+            container,
+            old,
+            new,
+        } => volumes_lines(container, old, new),
     }
 }
 
@@ -357,7 +338,8 @@ fn ports_lines(container: &str, old: &[PortMapping], new: &[PortMapping]) -> Vec
 }
 
 fn words_lines(
-    label: String,
+    what: &str,
+    container: &str,
     old: Option<&[String]>,
     new: Option<&[String]>,
 ) -> Vec<Line<'static>> {
@@ -366,7 +348,7 @@ fn words_lines(
             .filter(|words| !words.is_empty())
             .map(|words| words.join(" "))
     };
-    let mut lines = vec![title(label)];
+    let mut lines = vec![title(format!("{what} changed ({container})"))];
     lines.extend(sides(words(old), words(new)));
     lines
 }
