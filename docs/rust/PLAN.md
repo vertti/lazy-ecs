@@ -219,7 +219,7 @@ Found during the rewrite and assigned to a later unit:
 - F0b: add `--fail-on-empty` to the `duplicates` task now that there is Rust code to scan.
 - F0b: extend the `deny.toml` licence list for the AWS dependency tree, then remove `unused-allowed-license = "allow"`.
 - I2: remove `publish = false` from the two library crates (decision 6).
-- I2: set Linux size budgets from CI measurements. Only the macOS budget exists.
+- I2: the Linux x86_64 budget (9 MB) comes from the gnu build in CI, which is 1.5 times the macOS arm64 size at three commits (5.70 against 3.83 MB, 6.03 against 4.03, 6.53 against 4.35). Release builds are musl. Measure those, set budgets for Linux aarch64 and the tier 2 targets, and look at what makes the Linux build larger (`.eh_frame`, aws-lc).
 - I2: `ci.yml` and `release.yml` call `jdx/mise-action` without `install_args`, so the Python jobs install every Rust tool once `mise.toml` reaches `main`.
 - I2: the `size` task reads `target/release/lazy-ecs` and ignores `CARGO_TARGET_DIR`.
 - A1: resolve credentials once in `connect`, so a missing or broken provider is a startup error with its own message.
