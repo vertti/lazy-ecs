@@ -117,7 +117,7 @@ mod tests {
     use lazy_ecs_core::time::Timestamp;
 
     use super::*;
-    use crate::app::{Effect, Screen as _};
+    use crate::app::{Context, Effect, Screen as _};
     use crate::ui::testing::{render, test_context};
 
     fn event(id: &str, second: Option<i64>, message: &str) -> ServiceEvent {
@@ -182,6 +182,31 @@ mod tests {
 
     fn loaded(events: Vec<ServiceEvent>) -> TextScreen {
         answered(Response::Service(Ok(Some(service(events)))))
+    }
+
+    #[test]
+    fn times_use_the_context_zone_and_the_type_comes_from_the_whole_message() {
+        let message = "(service failed-service-with-important-suffix-v2) has started a deployment";
+        let ctx = Context {
+            time_zone: TimeZone::get("America/New_York").expect("zone"),
+            ..test_context()
+        };
+        let mut screen = fresh();
+        screen.on_enter(&ctx);
+        let events = vec![
+            event("a", Some(1_710_053_999), message),
+            event("b", Some(1_710_054_000), message),
+        ];
+        screen.on_response(Response::Service(Ok(Some(service(events)))), &ctx);
+        let text = render(&mut screen, 120, 4);
+        let rows: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            rows[1..],
+            [
+                "03/10 03:00  Failure       ...rtant-suffix-v2    has started a deployment",
+                "03/10 01:59  Failure       ...rtant-suffix-v2    has started a deployment",
+            ]
+        );
     }
 
     #[test]
