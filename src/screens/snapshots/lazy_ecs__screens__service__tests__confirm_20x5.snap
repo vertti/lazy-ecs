@@ -1,0 +1,9 @@
+---
+source: src/screens/service.rs
+expression: "render(&mut screen, 20, 5)"
+---
+Enlarge the terminal
+  ✗ v6 web-api (fed9
+  [e] Show service e
+  [m] Show metrics
+  [o] Open in AWS co
