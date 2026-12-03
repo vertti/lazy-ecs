@@ -1,0 +1,6 @@
+---
+source: src/screens/compare.rs
+expression: "render(&mut failed, 80, 24)"
+---
+ClientException: Unable to describe task definition.
+Press r to retry
