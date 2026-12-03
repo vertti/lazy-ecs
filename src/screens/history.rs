@@ -9,11 +9,11 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
 use crate::ui::menu::{Item, Menu};
-use crate::ui::text_view::TextView;
 use crate::ui::theme;
 
 const STOPPED_LIMIT: usize = 50;
@@ -81,7 +81,7 @@ impl HistoryScreen {
             return Outcome::default();
         };
         let view = failure_view(task, &ctx.time_zone);
-        Outcome::push(Box::new(FailureScreen::new(
+        Outcome::push(Box::new(TextScreen::fixed(
             ScreenId::next(),
             view.task_id.clone(),
             failure_lines(&view),
@@ -257,57 +257,6 @@ impl Screen for HistoryScreen {
         frame.render_widget(Paragraph::new(overview.top.clone()), top);
         self.page.draw(frame, list);
         frame.render_widget(Paragraph::new(overview.summary.clone()), bottom);
-    }
-}
-
-struct FailureScreen {
-    id: ScreenId,
-    task_id: String,
-    view: TextView,
-}
-
-impl FailureScreen {
-    fn new(id: ScreenId, task_id: String, lines: Vec<Line<'static>>) -> Self {
-        Self {
-            id,
-            task_id,
-            view: TextView::new(lines),
-        }
-    }
-}
-
-impl Screen for FailureScreen {
-    fn id(&self) -> ScreenId {
-        self.id
-    }
-
-    fn title(&self) -> String {
-        self.task_id.clone()
-    }
-
-    fn hints(&self) -> Vec<Hint> {
-        vec![hint("j/k", "scroll")]
-    }
-
-    fn is_busy(&self) -> bool {
-        false
-    }
-
-    fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
-        Vec::new()
-    }
-
-    fn on_key(&mut self, key: KeyEvent, _ctx: &Context) -> Outcome {
-        self.view.on_key(key);
-        Outcome::default()
-    }
-
-    fn on_response(&mut self, _response: Response, _ctx: &Context) -> Outcome {
-        Outcome::default()
-    }
-
-    fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
-        self.view.draw(frame, area);
     }
 }
 
@@ -720,41 +669,15 @@ mod tests {
     }
 
     #[test]
-    fn failure_detail_keys_scroll_and_never_leave_the_screen() {
-        let mut screen = FailureScreen::new(
-            ScreenId::next(),
-            "failed-task".to_owned(),
-            failure_lines(&view_of(&failed())),
-        );
-        assert_eq!(screen.title(), "failed-task");
-        assert!(!screen.is_busy());
-        assert_eq!(screen.on_enter(&test_context()), Vec::new());
-        for code in [
-            KeyCode::Down,
-            KeyCode::Char('j'),
-            KeyCode::Enter,
-            KeyCode::Esc,
-        ] {
-            let outcome = press(&mut screen, code);
-            assert!(matches!(outcome.nav, Nav::Stay), "{code:?}");
-            assert!(outcome.effects.is_empty(), "{code:?}");
-        }
-        let outcome = screen.on_response(Response::TaskHistory(Ok(Vec::new())), &test_context());
-        assert!(matches!(outcome.nav, Nav::Stay));
-    }
-
-    #[test]
-    fn failure_detail_scrolls_in_a_short_area() {
-        let mut screen = FailureScreen::new(
-            ScreenId::next(),
-            "failed-task".to_owned(),
-            failure_lines(&view_of(&failed())),
-        );
-        let before = render(&mut screen, 40, 4);
-        press(&mut screen, KeyCode::End);
-        let after = render(&mut screen, 40, 4);
-        assert_ne!(before, after);
-        assert!(after.contains("Reason"), "{after}");
+    fn enter_pushes_the_failure_detail_titled_with_the_task_id() {
+        let mut screen = loaded(sample());
+        press(&mut screen, KeyCode::Down);
+        let Nav::Push(mut detail) = press(&mut screen, KeyCode::Enter).nav else {
+            panic!("expected a pushed screen");
+        };
+        assert_eq!(detail.title(), "failed-task");
+        insta::assert_snapshot!("detail_80x24", render(detail.as_mut(), 80, 24));
+        insta::assert_snapshot!("detail_20x5", render(detail.as_mut(), 20, 5));
     }
 
     #[test]
@@ -784,18 +707,5 @@ mod tests {
         insta::assert_snapshot!("ready_80x24", render(&mut screen, 80, 24));
         let mut stopped_first = loaded(vec![failed(), scheduler()]);
         insta::assert_snapshot!("ready_20x5", render(&mut stopped_first, 20, 5));
-    }
-
-    #[test]
-    fn detail_snapshots() {
-        let detail = || {
-            FailureScreen::new(
-                ScreenId::next(),
-                "failed-task".to_owned(),
-                failure_lines(&view_of(&failed())),
-            )
-        };
-        insta::assert_snapshot!("detail_80x24", render(&mut detail(), 80, 24));
-        insta::assert_snapshot!("detail_20x5", render(&mut detail(), 20, 5));
     }
 }
