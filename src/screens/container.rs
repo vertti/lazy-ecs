@@ -303,6 +303,20 @@ mod tests {
     }
 
     #[test]
+    fn environment_values_print_as_they_are_without_markup_handling() {
+        let container = ContainerDefinition {
+            environment: pairs(&[("BANNER", "[bold]ready[/bold]")]),
+            ..empty_container()
+        };
+        assert_eq!(
+            strings(&environment_lines(&container))[1],
+            "BANNER=[bold]ready[/bold]"
+        );
+        let mut screen = open(ContainerView::Environment, &container);
+        assert!(render(&mut screen, 80, 24).contains("\nBANNER=[bold]ready[/bold]\n"));
+    }
+
+    #[test]
     fn environment_empty_text() {
         let lines = environment_lines(&empty_container());
         assert_eq!(
