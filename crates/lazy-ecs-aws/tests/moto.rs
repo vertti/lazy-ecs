@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::env;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -11,7 +11,7 @@ mod tests {
         Task as SdkTask,
     };
     use futures_util::StreamExt as _;
-    use futures_util::future::join_all;
+    use futures_util::stream;
     use lazy_ecs_aws::{Aws, AwsErrorKind};
     use lazy_ecs_core::AuthOptions;
     use lazy_ecs_core::container::LogTarget;
@@ -20,6 +20,7 @@ mod tests {
     const SERVICE_BATCH_LIMIT: usize = 10;
     const TASK_BATCH_LIMIT: i32 = 100;
     const RUN_TASK_MAX_COUNT: i32 = 10;
+    const SEED_CONCURRENCY: usize = 4;
     const ACCOUNT: &str = "123456789012";
 
     struct Harness {
@@ -28,25 +29,175 @@ mod tests {
         logs: aws_sdk_cloudwatchlogs::Client,
     }
 
+    type Environment = BTreeMap<String, String>;
+
+    fn is_loopback_endpoint(url: &str) -> bool {
+        let Some(rest) = url.strip_prefix("http://") else {
+            return false;
+        };
+        let rest = rest.strip_suffix('/').unwrap_or(rest);
+        match rest
+            .strip_prefix("127.0.0.1")
+            .or_else(|| rest.strip_prefix("localhost"))
+        {
+            Some("") => true,
+            Some(port) => port.strip_prefix(':').is_some_and(|digits| {
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            }),
+            None => false,
+        }
+    }
+
+    fn refusal(env: &Environment) -> Option<String> {
+        let Some(endpoint) = env.get("AWS_ENDPOINT_URL") else {
+            return Some(
+                "AWS_ENDPOINT_URL is not set; run these tests with `mise run integration`"
+                    .to_owned(),
+            );
+        };
+        if !is_loopback_endpoint(endpoint) {
+            return Some(format!(
+                "AWS_ENDPOINT_URL={endpoint} is not a plain loopback URL"
+            ));
+        }
+        if let Some(name) = env
+            .keys()
+            .find(|name| name.starts_with("AWS_ENDPOINT_URL_"))
+        {
+            return Some(format!("{name} is set"));
+        }
+        for name in [
+            "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
+            "AWS_SESSION_TOKEN",
+            "AWS_PROFILE",
+            "AWS_DEFAULT_PROFILE",
+        ] {
+            if env.contains_key(name) {
+                return Some(format!("{name} is set"));
+            }
+        }
+        for (name, expected) in [
+            ("AWS_CONFIG_FILE", "/dev/null"),
+            ("AWS_SHARED_CREDENTIALS_FILE", "/dev/null"),
+            ("AWS_ACCESS_KEY_ID", "testing"),
+            ("AWS_SECRET_ACCESS_KEY", "testing"),
+        ] {
+            if env.get(name).map(String::as_str) != Some(expected) {
+                return Some(format!("{name} must be exactly {expected}"));
+            }
+        }
+        None
+    }
+
     fn assert_local_endpoint() {
-        let endpoint = env::var("AWS_ENDPOINT_URL")
-            .expect("AWS_ENDPOINT_URL is not set; run these tests with `mise run integration`");
-        let host = endpoint
-            .strip_prefix("http://")
-            .and_then(|rest| rest.split(['/', ':']).next())
-            .unwrap_or_default();
-        assert!(
-            host == "127.0.0.1" || host == "localhost",
-            "refusing to run: AWS_ENDPOINT_URL={endpoint} is not a loopback address"
-        );
-        let overrides: Vec<String> = env::vars()
-            .map(|(name, _)| name)
-            .filter(|name| name.starts_with("AWS_ENDPOINT_URL_"))
-            .collect();
-        assert!(
-            overrides.is_empty(),
-            "refusing to run: service endpoint overrides are set: {overrides:?}"
-        );
+        let env: Environment = env::vars().collect();
+        if let Some(reason) = refusal(&env) {
+            panic!("refusing to run: {reason}");
+        }
+    }
+
+    fn safe_env() -> Environment {
+        [
+            ("AWS_ENDPOINT_URL", "http://127.0.0.1:5000"),
+            ("AWS_CONFIG_FILE", "/dev/null"),
+            ("AWS_SHARED_CREDENTIALS_FILE", "/dev/null"),
+            ("AWS_ACCESS_KEY_ID", "testing"),
+            ("AWS_SECRET_ACCESS_KEY", "testing"),
+            ("AWS_REGION", "eu-west-1"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .into_iter()
+        .collect()
+    }
+
+    fn with(name: &str, value: &str) -> Environment {
+        let mut env = safe_env();
+        env.insert(name.to_owned(), value.to_owned());
+        env
+    }
+
+    #[test]
+    fn guard_accepts_the_task_environment() {
+        assert_eq!(refusal(&safe_env()), None);
+    }
+
+    #[test]
+    fn guard_accepts_loopback_forms() {
+        for url in [
+            "http://127.0.0.1",
+            "http://127.0.0.1/",
+            "http://127.0.0.1:5000",
+            "http://127.0.0.1:5000/",
+            "http://localhost",
+            "http://localhost:80",
+            "http://localhost:80/",
+        ] {
+            assert_eq!(refusal(&with("AWS_ENDPOINT_URL", url)), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn guard_refuses_other_endpoints() {
+        for url in [
+            "http://127.0.0.1:80@ecs.eu-west-1.amazonaws.com",
+            "http://localhost:pw@ecs.eu-west-1.amazonaws.com",
+            "http://127.0.0.1@ecs.eu-west-1.amazonaws.com",
+            "http://127.0.0.1.evil.example",
+            "http://localhost.evil.example:80",
+            "http://127.0.0.1:",
+            "http://127.0.0.1:80/path",
+            "http://127.0.0.1:80?x=1",
+            "http://127.0.0.1//",
+            "https://127.0.0.1:5000",
+            "https://ecs.eu-west-1.amazonaws.com",
+            "127.0.0.1:5000",
+            "",
+        ] {
+            assert!(refusal(&with("AWS_ENDPOINT_URL", url)).is_some(), "{url}");
+        }
+    }
+
+    #[test]
+    fn guard_refuses_a_missing_endpoint() {
+        let mut env = safe_env();
+        env.remove("AWS_ENDPOINT_URL");
+        assert!(refusal(&env).is_some());
+    }
+
+    #[test]
+    fn guard_refuses_variables_that_redirect_or_authenticate() {
+        for (name, value) in [
+            ("AWS_ENDPOINT_URL_ECS", "http://127.0.0.1:5000"),
+            (
+                "AWS_ENDPOINT_URL_CLOUDWATCH_LOGS",
+                "https://logs.amazonaws.com",
+            ),
+            ("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "true"),
+            ("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "false"),
+            ("AWS_SESSION_TOKEN", "token"),
+            ("AWS_PROFILE", "prod"),
+            ("AWS_DEFAULT_PROFILE", "prod"),
+            ("AWS_CONFIG_FILE", "/home/dev/.aws/config"),
+            ("AWS_SHARED_CREDENTIALS_FILE", "/home/dev/.aws/credentials"),
+            ("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE"),
+            ("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI"),
+        ] {
+            assert!(refusal(&with(name, value)).is_some(), "{name}={value}");
+        }
+    }
+
+    #[test]
+    fn guard_refuses_missing_config_files_and_keys() {
+        for name in [
+            "AWS_CONFIG_FILE",
+            "AWS_SHARED_CREDENTIALS_FILE",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+        ] {
+            let mut env = safe_env();
+            env.remove(name);
+            assert!(refusal(&env).is_some(), "{name}");
+        }
     }
 
     async fn harness() -> Harness {
@@ -111,6 +262,23 @@ mod tests {
                 .send()
                 .await
                 .expect("create cluster");
+        }
+
+        async fn deployment_ids(&self, cluster: &str, service: &str) -> BTreeSet<String> {
+            let output = self
+                .ecs
+                .describe_services()
+                .cluster(cluster)
+                .services(service)
+                .send()
+                .await
+                .expect("describe service");
+            output
+                .services()
+                .iter()
+                .flat_map(aws_sdk_ecs::types::Service::deployments)
+                .filter_map(|deployment| deployment.id().map(str::to_owned))
+                .collect()
         }
 
         async fn task_definition(&self, family: &str) -> String {
@@ -238,7 +406,9 @@ mod tests {
         let harness = harness().await;
         let prefix = unique("clusters");
         let expected = names(CLUSTER_PAGE_LIMIT + 5, &prefix);
-        join_all(expected.iter().map(|name| harness.cluster(name))).await;
+        stream::iter(&expected)
+            .for_each_concurrent(SEED_CONCURRENCY, |name| harness.cluster(name))
+            .await;
 
         // moto returns every ECS list result in one page, so this does not exercise paging.
         let clusters = harness.aws.clusters().await.expect("clusters");
@@ -270,11 +440,12 @@ mod tests {
         let definition = harness.task_definition(&unique("family")).await;
         let mut want = names(SERVICE_BATCH_LIMIT * 10 + 5, "svc");
         want.push("scaled".to_owned());
-        join_all(want.iter().map(|name| {
-            let desired = if name == "scaled" { 2 } else { 0 };
-            harness.service(&cluster, name, &definition, desired)
-        }))
-        .await;
+        stream::iter(&want)
+            .for_each_concurrent(SEED_CONCURRENCY, |name| {
+                let desired = if name == "scaled" { 2 } else { 0 };
+                harness.service(&cluster, name, &definition, desired)
+            })
+            .await;
 
         // moto neither pages ListServices nor enforces the batch limit of DescribeServices.
         let services = harness.aws.services(&cluster).await.expect("services");
@@ -650,7 +821,9 @@ mod tests {
         let harness = harness().await;
         let prefix = format!("/{}", unique("groups"));
         let expected = names(55, &prefix);
-        join_all(expected.iter().map(|name| harness.log_group(name))).await;
+        stream::iter(&expected)
+            .for_each_concurrent(SEED_CONCURRENCY, |name| harness.log_group(name))
+            .await;
 
         let groups = harness.aws.log_groups(&prefix).await.expect("log groups");
 
@@ -704,12 +877,17 @@ mod tests {
         harness.cluster(&cluster).await;
         let definition = harness.task_definition(&unique("family")).await;
         harness.service(&cluster, "web", &definition, 0).await;
+        let before = harness.deployment_ids(&cluster, "web").await;
 
         harness
             .aws
             .force_new_deployment(&cluster, "web")
             .await
             .expect("force new deployment");
+
+        // moto starts a new deployment only when forceNewDeployment is true.
+        let after = harness.deployment_ids(&cluster, "web").await;
+        assert_ne!(before, after);
     }
 
     #[tokio::test]
