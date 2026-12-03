@@ -1,0 +1,9 @@
+---
+source: src/screens/compare.rs
+expression: "render(&mut rich_diff(), 20, 5)"
+---
+Comparing: web:v5 →
+v4
+Found 6 changes:
+
+Task CPU changed:
