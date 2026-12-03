@@ -14,6 +14,7 @@ hk = "2.15.0"
 pkl = "0.33.1"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
+"pipx:maturin" = "1.16.0"
 
 [env]
 # Shares compiled dependencies between worktrees. Empty in CI, where rust-cache does this.
@@ -55,6 +56,8 @@ target="$(uname -s)-$(uname -m)"
 case "$target" in
   Darwin-arm64) budget=6000000 ;;
   Linux-x86_64) budget=9000000 ;;
+  Linux-aarch64) budget=7000000 ;;
+  Darwin-x86_64) budget=7200000 ;;
   *) budget= ;;
 esac
 cargo build --release --locked
