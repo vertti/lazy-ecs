@@ -5,17 +5,16 @@ use lazy_ecs_core::taskdef::{
     KeyChange, MountPoint, PortMapping, TaskDefChange, TaskDefinition, compare_task_definitions,
 };
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::Line;
 
+use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::load::{self, Load};
 use crate::ui::menu::{Item, Menu};
-use crate::ui::text_view::TextView;
 use crate::ui::theme::{self, Tone};
 
 const REVISION_LIMIT: usize = 10;
@@ -45,6 +44,28 @@ impl CompareScreen {
                 limit: REVISION_LIMIT,
             },
         }]
+    }
+
+    fn diff_screen(&self, arn: String) -> TextScreen {
+        let current = self.current.clone();
+        let title = format!(
+            "v{} → v{}",
+            current.revision,
+            extract_task_def_revision(&arn)
+        );
+        TextScreen::loaded_by(
+            ScreenId::next(),
+            title,
+            Request::TaskDefinition { arn },
+            move |response, _ctx| match response {
+                Response::TaskDefinition(Ok(chosen)) => {
+                    let changes = compare_task_definitions(&current, &chosen);
+                    Some(Ok(diff_lines(&current, &chosen, &changes)))
+                }
+                Response::TaskDefinition(Err(err)) => Some(Err(err.message)),
+                _ => None,
+            },
+        )
     }
 
     fn show_revisions(&mut self, arns: &[String]) {
@@ -103,11 +124,7 @@ impl Screen for CompareScreen {
 
     fn on_key(&mut self, key: KeyEvent, _ctx: &Context) -> Outcome {
         match self.page.on_key(key) {
-            Some(PageEvent::Chosen(arn)) => Outcome::push(Box::new(DiffScreen::new(
-                ScreenId::next(),
-                self.current.clone(),
-                arn,
-            ))),
+            Some(PageEvent::Chosen(arn)) => Outcome::push(Box::new(self.diff_screen(arn))),
             Some(PageEvent::Reload) => Outcome::effects(self.request()),
             None => Outcome::default(),
         }
@@ -124,94 +141,6 @@ impl Screen for CompareScreen {
 
     fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
         self.page.draw(frame, area);
-    }
-}
-
-struct DiffScreen {
-    id: ScreenId,
-    current: TaskDefinition,
-    arn: String,
-    load: Load<TextView>,
-}
-
-impl DiffScreen {
-    const fn new(id: ScreenId, current: TaskDefinition, arn: String) -> Self {
-        Self {
-            id,
-            current,
-            arn,
-            load: Load::Loading,
-        }
-    }
-
-    fn request(&mut self) -> Vec<Effect> {
-        self.load = Load::Loading;
-        vec![Effect::Aws {
-            origin: self.id,
-            request: Request::TaskDefinition {
-                arn: self.arn.clone(),
-            },
-        }]
-    }
-}
-
-impl Screen for DiffScreen {
-    fn id(&self) -> ScreenId {
-        self.id
-    }
-
-    fn title(&self) -> String {
-        format!(
-            "v{} → v{}",
-            self.current.revision,
-            extract_task_def_revision(&self.arn)
-        )
-    }
-
-    fn hints(&self) -> Vec<Hint> {
-        vec![hint("j/k", "scroll"), hint("r", "reload")]
-    }
-
-    fn is_busy(&self) -> bool {
-        self.load.is_loading()
-    }
-
-    fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
-        self.request()
-    }
-
-    fn on_key(&mut self, key: KeyEvent, _ctx: &Context) -> Outcome {
-        match &mut self.load {
-            Load::Ready(view) => {
-                view.on_key(key);
-            }
-            Load::Failed(_) if key.code == KeyCode::Char('r') => {
-                return Outcome::effects(self.request());
-            }
-            _ => {}
-        }
-        Outcome::default()
-    }
-
-    fn on_response(&mut self, response: Response, _ctx: &Context) -> Outcome {
-        match response {
-            Response::TaskDefinition(Ok(chosen)) => {
-                let changes = compare_task_definitions(&self.current, &chosen);
-                self.load =
-                    Load::Ready(TextView::new(diff_lines(&self.current, &chosen, &changes)));
-            }
-            Response::TaskDefinition(Err(err)) => self.load = Load::Failed(err.message),
-            _ => {}
-        }
-        Outcome::default()
-    }
-
-    fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
-        if let Load::Ready(view) = &mut self.load {
-            view.draw(frame, area);
-        } else {
-            load::draw_pending(frame, area, &self.load);
-        }
     }
 }
 
@@ -261,18 +190,54 @@ fn sides(old: Option<String>, new: Option<String>) -> impl Iterator<Item = Line<
 }
 
 fn shown<T: Display>(value: Option<&T>) -> String {
-    value.map_or_else(|| "None".to_owned(), ToString::to_string)
+    value.map_or_else(|| "N/A".to_owned(), ToString::to_string)
 }
 
 fn replaced(label: String, old: String, new: String) -> Vec<Line<'static>> {
     vec![title(label), minus(old), plus(new)]
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one arm per TaskDefChange variant; the enum is closed"
-)]
 fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
+    match change {
+        TaskDefChange::TaskCpuChanged { .. }
+        | TaskDefChange::TaskMemoryChanged { .. }
+        | TaskDefChange::ImageChanged { .. }
+        | TaskDefChange::ContainerCpuChanged { .. }
+        | TaskDefChange::ContainerMemoryChanged { .. } => value_lines(change),
+        TaskDefChange::Env { container, change } => env_lines(container, change),
+        TaskDefChange::Secret { container, change } => secret_lines(container, change),
+        TaskDefChange::PortsChanged {
+            container,
+            old,
+            new,
+        } => ports_lines(container, old, new),
+        TaskDefChange::CommandChanged {
+            container,
+            old,
+            new,
+        } => words_lines(
+            format!("Command changed ({container})"),
+            old.as_deref(),
+            new.as_deref(),
+        ),
+        TaskDefChange::EntrypointChanged {
+            container,
+            old,
+            new,
+        } => words_lines(
+            format!("Entrypoint changed ({container})"),
+            old.as_deref(),
+            new.as_deref(),
+        ),
+        TaskDefChange::VolumesChanged {
+            container,
+            old,
+            new,
+        } => volumes_lines(container, old, new),
+    }
+}
+
+fn value_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
     match change {
         TaskDefChange::TaskCpuChanged { old, new } => replaced(
             "Task CPU changed".to_owned(),
@@ -311,36 +276,7 @@ fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
             shown(old.as_ref()),
             shown(new.as_ref()),
         ),
-        TaskDefChange::Env { container, change } => env_lines(container, change),
-        TaskDefChange::Secret { container, change } => secret_lines(container, change),
-        TaskDefChange::PortsChanged {
-            container,
-            old,
-            new,
-        } => ports_lines(container, old, new),
-        TaskDefChange::CommandChanged {
-            container,
-            old,
-            new,
-        } => words_lines(
-            format!("Command changed ({container})"),
-            old.as_deref(),
-            new.as_deref(),
-        ),
-        TaskDefChange::EntrypointChanged {
-            container,
-            old,
-            new,
-        } => words_lines(
-            format!("Entrypoint changed ({container})"),
-            old.as_deref(),
-            new.as_deref(),
-        ),
-        TaskDefChange::VolumesChanged {
-            container,
-            old,
-            new,
-        } => volumes_lines(container, old, new),
+        _ => Vec::new(),
     }
 }
 
@@ -369,7 +305,12 @@ fn secret_lines(container: &str, change: &KeyChange) -> Vec<Line<'static>> {
             title(format!("Secret reference changed ({container})")),
             Line::styled(format!("   {key}: ARN updated"), theme::STATUS),
         ],
-        KeyChange::Added { .. } | KeyChange::Removed { .. } => Vec::new(),
+        KeyChange::Added { key, .. } => {
+            vec![title(format!("Secret added ({container})")), plus(key)]
+        }
+        KeyChange::Removed { key, .. } => {
+            vec![title(format!("Secret removed ({container})")), minus(key)]
+        }
     }
 }
 
@@ -550,11 +491,27 @@ mod tests {
         }
     }
 
-    fn diff_for(chosen: TaskDefinition) -> DiffScreen {
-        let mut diff = DiffScreen::new(ScreenId::next(), current(), chosen.arn.clone());
+    fn opened(
+        current: TaskDefinition,
+        answer: Result<TaskDefinition, AwsError>,
+    ) -> Box<dyn Screen> {
+        let mut screen = CompareScreen::new(ScreenId::next(), current);
+        screen.on_enter(&test_context());
+        let arns = vec![arn(5), arn(4)];
+        screen.on_response(Response::TaskDefinitionRevisions(Ok(arns)), &test_context());
+        press(&mut screen, KeyCode::Down);
+        let mut diff = pushed(press(&mut screen, KeyCode::Enter));
         diff.on_enter(&test_context());
-        diff.on_response(Response::TaskDefinition(Ok(chosen)), &test_context());
+        diff.on_response(Response::TaskDefinition(answer), &test_context());
         diff
+    }
+
+    fn describe_failure() -> AwsError {
+        AwsError::new(
+            "DescribeTaskDefinition",
+            AwsErrorKind::NotFound,
+            "ClientException: Unable to describe task definition.",
+        )
     }
 
     fn text(lines: &[Line<'static>]) -> Vec<String> {
@@ -617,7 +574,9 @@ mod tests {
     fn enter_pushes_a_diff_that_requests_the_chosen_definition() {
         let mut screen = loaded(&[5, 4]);
         press(&mut screen, KeyCode::Down);
-        let mut diff = pushed(press(&mut screen, KeyCode::Enter));
+        let outcome = press(&mut screen, KeyCode::Enter);
+        assert_eq!(outcome.effects, Vec::new());
+        let mut diff = pushed(outcome);
         assert_eq!(diff.title(), "v5 → v4");
         let effects = diff.on_enter(&test_context());
         assert_eq!(
@@ -676,41 +635,21 @@ mod tests {
     }
 
     #[test]
-    fn the_diff_compares_the_current_definition_with_the_chosen_one() {
-        let diff = diff_for(definition(4, container("nginx:2.0")));
+    fn an_ok_response_renders_the_diff() {
+        let mut diff = opened(current(), Ok(definition(4, container("nginx:2.0"))));
         assert!(!diff.is_busy());
-        let Load::Ready(_) = diff.load else {
-            panic!("expected a ready diff")
-        };
-    }
-
-    #[test]
-    fn a_failed_definition_request_fails_the_diff_and_r_retries() {
-        let mut diff = DiffScreen::new(ScreenId::next(), current(), arn(4));
-        let err = AwsError::new(
-            "DescribeTaskDefinition",
-            AwsErrorKind::NotFound,
-            "ClientException: Unable to describe task definition.",
+        let shown = render(diff.as_mut(), 80, 10);
+        assert!(
+            shown.starts_with("Comparing: web:v5 → v4\nFound 1 changes:"),
+            "{shown}"
         );
-        diff.on_response(Response::TaskDefinition(Err(err)), &test_context());
-        assert!(matches!(diff.load, Load::Failed(_)));
-        assert_eq!(press(&mut diff, KeyCode::Enter).effects, Vec::new());
-        let outcome = press(&mut diff, KeyCode::Char('r'));
-        assert!(matches!(
-            &outcome.effects[..],
-            [Effect::Aws {
-                request: Request::TaskDefinition { .. },
-                ..
-            }]
-        ));
-        assert!(diff.is_busy());
     }
 
     #[test]
-    fn the_diff_ignores_other_responses() {
-        let mut diff = DiffScreen::new(ScreenId::next(), current(), arn(4));
-        diff.on_response(Response::Clusters(Ok(Vec::new())), &test_context());
-        assert!(diff.is_busy());
+    fn an_error_response_renders_the_message() {
+        let mut diff = opened(current(), Err(describe_failure()));
+        let shown = render(diff.as_mut(), 80, 5);
+        assert!(shown.contains("ClientException: Unable to describe task definition."));
     }
 
     #[test]
@@ -751,14 +690,14 @@ mod tests {
     }
 
     #[test]
-    fn task_level_changes_print_none_for_absent_values() {
+    fn task_level_changes_print_na_for_absent_values() {
         let change = TaskDefChange::TaskCpuChanged {
             old: Some("256".to_owned()),
             new: None,
         };
         assert_eq!(
             lines_for(&change),
-            ["Task CPU changed:", "   - 256", "   + None"]
+            ["Task CPU changed:", "   - 256", "   + N/A"]
         );
         let change = TaskDefChange::ContainerMemoryChanged {
             container: "web".to_owned(),
@@ -826,23 +765,42 @@ mod tests {
     }
 
     #[test]
-    fn added_and_removed_secrets_print_nothing_as_in_python() {
-        for change in [
-            KeyChange::Added {
-                key: "K".to_owned(),
-                value: "arn:x".to_owned(),
-            },
-            KeyChange::Removed {
-                key: "K".to_owned(),
-                value: "arn:x".to_owned(),
-            },
-        ] {
-            let change = TaskDefChange::Secret {
-                container: "web".to_owned(),
-                change,
-            };
-            assert_eq!(lines_for(&change), Vec::<String>::new());
-        }
+    fn added_and_removed_secrets_print_the_name_only() {
+        let secret = |change| TaskDefChange::Secret {
+            container: "web".to_owned(),
+            change,
+        };
+        let added = KeyChange::Added {
+            key: "TOKEN".to_owned(),
+            value: "arn:secret:token".to_owned(),
+        };
+        let removed = KeyChange::Removed {
+            key: "OLD".to_owned(),
+            value: "arn:secret:old".to_owned(),
+        };
+        assert_eq!(
+            lines_for(&secret(added)),
+            ["Secret added (web):", "   + TOKEN"]
+        );
+        assert_eq!(
+            lines_for(&secret(removed)),
+            ["Secret removed (web):", "   - OLD"]
+        );
+    }
+
+    #[test]
+    fn the_change_count_matches_the_blocks_shown() {
+        let mut source = current();
+        let mut target = definition(4, container("nginx:1.0"));
+        let first = source.containers.first_mut().expect("container");
+        first.secrets.insert("GONE".to_owned(), "arn:a".to_owned());
+        let second = target.containers.first_mut().expect("container");
+        second.secrets.insert("NEW".to_owned(), "arn:b".to_owned());
+        let changes = compare_task_definitions(&source, &target);
+        let lines = text(&diff_lines(&source, &target, &changes));
+        assert_eq!(lines.get(1).map(String::as_str), Some("Found 2 changes:"));
+        let blocks = lines.iter().filter(|line| line.ends_with("):")).count();
+        assert_eq!(blocks, 2, "{lines:?}");
     }
 
     #[test]
@@ -980,14 +938,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn j_scrolls_the_diff_and_back_keys_are_not_handled() {
-        let mut diff = diff_for(definition(4, container("nginx:2.0")));
-        let outcome = press(&mut diff, KeyCode::Char('j'));
-        assert_eq!(outcome.effects, Vec::new());
-        assert!(matches!(outcome.nav, Nav::Stay));
-    }
-
     fn rich_target() -> TaskDefinition {
         let mut target = definition(4, container("nginx:2.0"));
         target.cpu = Some("512".to_owned());
@@ -1013,10 +963,8 @@ mod tests {
         source
     }
 
-    fn rich_diff() -> DiffScreen {
-        let mut diff = DiffScreen::new(ScreenId::next(), rich_current(), arn(4));
-        diff.on_response(Response::TaskDefinition(Ok(rich_target())), &test_context());
-        diff
+    fn rich_diff() -> Box<dyn Screen> {
+        opened(rich_current(), Ok(rich_target()))
     }
 
     #[test]
@@ -1037,24 +985,10 @@ mod tests {
 
     #[test]
     fn diff_snapshots() {
-        let mut loading = DiffScreen::new(ScreenId::next(), current(), arn(4));
-        loading.on_enter(&test_context());
-        insta::assert_snapshot!("diff_loading_80x24", render(&mut loading, 80, 24));
-        insta::assert_snapshot!("diff_loading_20x5", render(&mut loading, 20, 5));
-        let mut failed = DiffScreen::new(ScreenId::next(), current(), arn(4));
-        let err = AwsError::new(
-            "DescribeTaskDefinition",
-            AwsErrorKind::NotFound,
-            "ClientException: Unable to describe task definition.",
-        );
-        failed.on_response(Response::TaskDefinition(Err(err)), &test_context());
-        insta::assert_snapshot!("diff_failed_80x24", render(&mut failed, 80, 24));
-        insta::assert_snapshot!("diff_failed_20x5", render(&mut failed, 20, 5));
-        let mut empty = diff_for(definition(4, container("nginx:1.0")));
-        insta::assert_snapshot!("diff_empty_80x24", render(&mut empty, 80, 24));
-        insta::assert_snapshot!("diff_empty_20x5", render(&mut empty, 20, 5));
-        let mut ready = rich_diff();
-        insta::assert_snapshot!("diff_ready_80x24", render(&mut ready, 80, 24));
-        insta::assert_snapshot!("diff_ready_20x5", render(&mut rich_diff(), 20, 5));
+        let mut empty = opened(current(), Ok(definition(4, container("nginx:1.0"))));
+        insta::assert_snapshot!("diff_empty_80x24", render(empty.as_mut(), 80, 24));
+        insta::assert_snapshot!("diff_empty_20x5", render(empty.as_mut(), 20, 5));
+        insta::assert_snapshot!("diff_ready_80x24", render(rich_diff().as_mut(), 80, 24));
+        insta::assert_snapshot!("diff_ready_20x5", render(rich_diff().as_mut(), 20, 5));
     }
 }
