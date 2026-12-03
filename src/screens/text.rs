@@ -192,6 +192,7 @@ mod tests {
     #[test]
     fn a_fixed_screen_shows_its_lines_and_asks_for_nothing() {
         let mut screen = fixed();
+        assert_eq!(screen.title(), "Fixed");
         assert_eq!(screen.on_enter(&test_context()), Vec::new());
         assert!(!screen.is_busy());
         assert_eq!(press(&mut screen, KeyCode::Char('r')), Vec::new());
@@ -248,6 +249,7 @@ mod tests {
             text(&mut screen),
             "AccessDeniedException: no\nPress r to retry"
         );
+        assert_eq!(press(&mut screen, KeyCode::Down), Vec::new());
         assert_eq!(press(&mut screen, KeyCode::Char('r')), the_request(&screen));
         assert!(screen.is_busy());
     }
