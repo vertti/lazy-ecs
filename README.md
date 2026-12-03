@@ -1,15 +1,11 @@
 # lazy-ecs
 
 [![PyPI version](https://img.shields.io/pypi/v/lazy-ecs)](https://pypi.org/project/lazy-ecs/)
-[![Python versions](https://img.shields.io/pypi/pyversions/lazy-ecs)](https://pypi.org/project/lazy-ecs/)
 [![License](https://img.shields.io/pypi/l/lazy-ecs)](https://github.com/vertti/lazy-ecs/blob/main/LICENSE)
-[![Coverage Status](https://coveralls.io/repos/github/vertti/lazy-ecs/badge.svg?branch=main)](https://coveralls.io/github/vertti/lazy-ecs?branch=main)
 
-A CLI tool for navigating AWS ECS clusters interactively.
+A full-screen terminal app for browsing Amazon ECS. It is a single binary written in Rust.
 
-![lazy-ecs demo](demo/lazy-ecs-demo.gif)
-
-## Why I Built This
+## Why I built this
 
 When running services in ECS, I constantly needed to check:
 
@@ -20,266 +16,346 @@ When running services in ECS, I constantly needed to check:
 
 The AWS ECS web console is confusing to navigate, with multiple clicks through different screens just to get basic information. The AWS CLI is powerful but verbose and requires memorizing complex commands.
 
-**lazy-ecs** solves this with a simple, interactive CLI that lets you quickly drill down from clusters → services → tasks → containers with just arrow keys. It destroys the AWS CLI in usability for ECS exploration and debugging.
+**lazy-ecs** is a terminal app that lets you drill down from clusters to services to tasks to containers with just the keyboard. It beats the AWS CLI in usability for ECS exploration and debugging.
 
-## Table of Contents
+## Table of contents
 
 - [Features](#features)
+- [Key bindings](#key-bindings)
 - [Installation](#installation)
-- [AWS Authentication](#aws-authentication)
+- [AWS authentication](#aws-authentication)
+- [Coming from the Python version](#coming-from-the-python-version)
 - [Roadmap](#roadmap)
 - [Development](#development)
 
 ## Features
 
-### Navigation & Exploration
+You move down one level at a time: clusters, services, tasks, containers. Each screen shows a list of the items below it, followed by the actions for the current item. A header shows the profile, region and account. A footer shows the keys that work on the current screen.
 
-**Interactive cluster selection**
+The text blocks below are the screen snapshots that the tests check, at 80 columns.
 
-- Arrow key navigation through ECS clusters
-- _Why it's great:_ AWS console requires multiple clicks through menus; AWS CLI requires memorizing cluster ARNs
+### Browse
 
-**Service browsing with smart status indicators**
+- Clusters: the clusters in your account and region.
+- Services: each service with a status symbol and its running/desired task count. `✓` is healthy, `▲` is scaling, `●` has pending tasks, `✗` has more running tasks than desired.
+- Tasks: each task with its definition revision, short id, image tags and creation time. `✓` marks tasks on the desired task definition, `✗` marks the others.
+- Task details: ARN, definition, status, version, times and a line per container with CPU, memory and image.
+- Open in AWS console: from a cluster, service or task, open the matching console page in your browser.
 
-- Visual health indicators (✅ healthy, ⚠️ scaling, 🔴 over-scaled)
-- Running/desired/pending task counts at a glance
-- _Why it's great:_ AWS console hides task counts in separate tabs; requires mental math to determine service health
+```text
+> ✓ web-api (3/3)
+  ▲ worker (1/2)
+  ✗ cron (5/3)
+  ● batch (2/2)
+  [o] Open in AWS console
+```
 
-![Service Status](images/service-status.svg)
+```text
+> ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
+  ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+  [e] Show service events
+  [m] Show metrics
+  [o] Open in AWS console
+  [f] Force new deployment
+```
 
-**Open in AWS console**
+### Debug
 
-- One-key shortcut to open current resource in browser
-- Works for clusters, services, and tasks
-- _Why it's great:_ When you need the full AWS console, jump there instantly without manual navigation
+- Service events: the 20 most recent events, newest first, labelled as deployment, scaling, failure or other.
+- Metrics: CPU and memory utilization of a service over the last hour, with current, average, peak and low values.
+- Task history: running tasks and up to 50 stopped ones, with a summary and the reason each task stopped. Enter on a row opens the failure analysis for that task, which recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so).
+- Task definition comparison: pick another revision of the task's family and see what changed: images, CPU and memory, environment variables, secret references (names only), ports, commands, entry points and volume mounts.
 
-### Container Inspection
+```text
+Metrics for service 'web-api' (last hour):
+CPU:    Current:  45.5%  |  Avg:  40.2%  |  Peak:  78.0%  |  Low:  30.0%
+Memory: Current:  62.3%  |  Avg:  56.1%  |  Peak:  85.0%  |  Low:  50.0%
+```
 
-**Container details**
+```text
+Showing 4 of 4 fetched tasks.
+Stopped task history fetch is capped at 50 tasks.
+    Status         Task ID      Revision Created     Status Details
+> ✓ RUNNING        running-task v6       01/15 12:00 Task is currently running
+  ✗ STOPPED        failed-task  v5       01/15 11:30 Container 'web-api' killed
+  ✗ STOPPED        scheduler-ta v5       01/15 10:00 Task stopped by service sch
+  ✗ STOPPED        undated-task v5       Unknown     Task manually stopped by us
 
-- Name, image, CPU/memory configuration
-- Environment variables and secrets (without exposing values)
-- Port mappings and volume mounts
-- _Why it's great:_ AWS console spreads this across multiple tabs; AWS CLI requires complex JSON parsing
 
-**Log viewing with live tail**
+Summary: 1 running, 3 stopped/failed
+```
 
-- Display recent logs with timestamps
-- Real-time streaming (tail -f style)
-- CloudWatch filter patterns (include/exclude)
-- _Why it's great:_ AWS console log viewer is slow and clunky; AWS CLI requires memorizing log group names and complex filter syntax
+```text
+Comparing: web:v5 → v4
+Found 6 changes:
 
-### Service & Task Debugging
+Task CPU changed:
+   - 256
+   + 512
+Image changed for 'web':
+   - nginx:1.0
+   + nginx:2.0
+Environment variable added (web):
+   + DEBUG=true
+Secret reference changed (web):
+   API_KEY: ARN updated
+Port mappings changed (web):
+   - 8080/tcp
+   + 80:3000/tcp
+Command changed (web):
+   + node server.js
+```
 
-**Force new deployment**
+### Containers
 
-- Trigger service redeployment directly from CLI
-- _Why it's great:_ AWS console requires navigating to service → Update → Force new deployment (3+ clicks)
+- Environment variables, sorted by name.
+- Secrets: name and source (Parameter Store or Secrets Manager). lazy-ecs never fetches or shows the values.
+- Port mappings.
+- Volume mounts.
+- Logs: the last 50 events, then a live tail. Press `f` to filter with a CloudWatch filter pattern and `c` to clear it. When a container has no `awslogs` configuration, lazy-ecs lists the log groups it found and ranks them by how well they match the cluster and container names.
 
-**Service events**
+```text
+Tailing logs (following)
+Last 3 log entries for container 'web':
+Log group: /ecs/web
+Log stream: ecs/web/abc123
+Active filter: -healthcheck
+[12:34:56] Server starting
+[12:34:57] Listening on 8080
+[12:34:58] GET /health  200
+```
 
-- Display deployment events with chronological sorting
-- Proper event categorization
-- _Why it's great:_ AWS console shows events in reverse chronological order, making it hard to follow deployment progression
+### Actions
 
-**Task events/history with smart analysis**
+Two actions change anything. Both ask for confirmation, and the dialog names the target, the account and the region.
 
-- Lifecycle events and failure reasons
-- Automatic detection of common failures (OOM kills, timeouts, image pull failures)
-- Shows desired vs actual task definition versions (spot outdated tasks immediately)
-- _Why it's great:_ AWS console requires clicking into each failed task individually; no smart analysis of failure patterns; no easy way to spot version mismatches
+- Force new deployment: on a service screen, key `f`.
+- Stop task: on a task screen, key `s`.
 
-![Task History](images/task-history.svg)
+```text
+> ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
+  ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+  [e] Show service events
+  [m] Show metrics
+  [o] Open in AWS console
+  [f] Force new deployment
 
-**CloudWatch metrics**
 
-- CPU/Memory utilization with current, average, and peak values
-- _Why it's great:_ AWS console requires switching to CloudWatch tab, selecting metrics, configuring graphs
+          ┌ Confirm ─────────────────────────────────────────────────┐
+          │Force new deployment                                      │
+          │Target:  web-api in cluster production                    │
+          │Account: 123456789012                                     │
+          │Region:  eu-west-1                                        │
+          │                                                          │
+          │[ Yes (y) ]  [ No (n) ]                                   │
+          └──────────────────────────────────────────────────────────┘
+```
 
-![CloudWatch Metrics](images/metrics.svg)
+## Key bindings
 
-**Log group discovery**
+Keys that work on every screen:
 
-- Automatically find relevant log groups for debugging
-- _Why it's great:_ AWS console requires knowing the exact log group name; AWS CLI requires listing all log groups and filtering manually
+| Key                        | Action                                      |
+| -------------------------- | ------------------------------------------- |
+| `↑` `↓` or `j` `k`         | Move or scroll                              |
+| `PgUp` `PgDn` `Home` `End` | Move by a page, or to the first or last row |
+| `Esc` or `b`               | Go back                                     |
+| `?`                        | Show help. Any key closes it                |
+| `q`                        | Quit                                        |
+| `Ctrl-C`                   | Quit, also while typing in a filter         |
 
-**Task definition comparison**
+Keys on lists (clusters, services, tasks, task history, revisions):
 
-- Compare any two task definition revisions side-by-side
-- Interactive revision selection from recent history
-- Color-coded diff showing images, environment variables, secrets, CPU/memory, ports, commands, entrypoints, and volume mounts
-- _Why it's great:_ AWS console has no native comparison tool; developers must download JSON and use external diff tools to answer "what changed between versions?"
+| Key     | Action                                                                                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| `Enter` | Open the selected row                                                                                       |
+| `/`     | Filter the list. `Esc` clears the filter while you type it. After `Enter` keeps the filter, `Esc` goes back |
 
-![Task Definition Comparison](images/task-comparison.svg)
+Reload:
+
+| Key | Action                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `r` | Reload lists and the views loaded from AWS: service events, metrics and a task definition diff. Does nothing on fixed views: task details, failure details, environment, secrets, ports and volumes. On the logs screen it only retries a failed fetch |
+
+While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
+
+Action keys, shown in brackets in the lists:
+
+| Screen              | Key                     | Action                                                                        |
+| ------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| Cluster             | `o`                     | Open in AWS console                                                           |
+| Service             | `e`                     | Show service events                                                           |
+| Service             | `m`                     | Show metrics                                                                  |
+| Service             | `o`                     | Open in AWS console                                                           |
+| Service             | `f`                     | Force new deployment                                                          |
+| Task                | `d`                     | Show task details as scrollable text                                          |
+| Task                | `h`                     | Show task history and failures                                                |
+| Task                | `c`                     | Compare task definitions                                                      |
+| Task                | `o`                     | Open in AWS console                                                           |
+| Task                | `s`                     | Stop task                                                                     |
+| Logs                | `f`                     | Filter by CloudWatch pattern                                                  |
+| Logs                | `c`                     | Clear the filter                                                              |
+| Logs                | `s`                     | Stop the tail and go back                                                     |
+| Confirmation dialog | `y` or `n`              | Yes or no. `Esc` also means no                                                |
+| Confirmation dialog | `Tab`, `←` `→`, `h` `l` | Move between the buttons. `Enter` presses the focused one, which starts on No |
 
 ## Installation
+
+The first Rust release is 1.0.0. Earlier versions are the Python app.
 
 ### Homebrew
 
 ```bash
-# Add the tap
 brew tap vertti/lazy-ecs
-
-# Install lazy-ecs
 brew install lazy-ecs
-
-# Run it
-lazy-ecs
 ```
 
-### pipx / uv / mise
+### pipx or uv
 
-Install in an isolated environment using your preferred tool manager:
+The PyPI package ships the binary.
 
 ```bash
-# Using pipx
 pipx install lazy-ecs
-
-# Using uv
+# or
 uv tool install lazy-ecs
-
-# Using mise
-mise use pipx:lazy-ecs
-
-# Run it
-lazy-ecs
 ```
+
+### Cargo
+
+```bash
+cargo install lazy-ecs --locked
+```
+
+### Prebuilt archives
+
+The [GitHub releases page](https://github.com/vertti/lazy-ecs/releases) has archives for:
+
+- macOS arm64
+- Linux x86_64 (static musl)
+- Linux aarch64 (static musl)
+- macOS x86_64 and Windows x86_64, built on a best-effort basis
 
 ### Docker
 
-Run lazy-ecs using Docker without installing Python:
+The app needs a terminal, so run the container with `-it`.
 
 ```bash
-# With aws-vault (temporary credentials)
+# With aws-vault
 aws-vault exec your-profile -- docker run -it --rm \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_REGION \
   vertti/lazy-ecs
 
-# With IAM credentials (long-lived)
+# With long-lived IAM credentials
 docker run -it --rm \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
   vertti/lazy-ecs
-
-# With AWS credentials file
-docker run -it --rm -v ~/.aws:/home/lazyecs/.aws:ro vertti/lazy-ecs
-
-# With specific profile
-docker run -it --rm -v ~/.aws:/home/lazyecs/.aws:ro -e AWS_PROFILE=your-profile vertti/lazy-ecs
 ```
 
-**Pro tip:** Create an alias for easier usage:
+### From source
 
 ```bash
-# Add to your ~/.bashrc or ~/.zshrc
-alias lazy-ecs-docker='docker run -it --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_REGION vertti/lazy-ecs'
-
-# Then use with aws-vault
-aws-vault exec your-profile -- lazy-ecs-docker
-```
-
-### From Source
-
-```bash
-# Clone and install with uv
 git clone https://github.com/vertti/lazy-ecs.git
 cd lazy-ecs
-uv sync
-uv run lazy-ecs
+cargo build --release --locked
+target/release/lazy-ecs
 ```
 
-## AWS Authentication
+## AWS authentication
 
-lazy-ecs supports multiple ways to authenticate with AWS:
+```text
+A fast terminal UI for browsing and managing Amazon ECS
 
-### 1. AWS Profile (--profile flag)
+Usage: lazy-ecs [OPTIONS]
+
+Options:
+      --profile <NAME>   AWS profile to use for authentication
+      --region <REGION>  AWS region (overrides AWS_REGION and AWS_DEFAULT_REGION)
+  -h, --help             Print help
+  -V, --version          Print version
+```
+
+lazy-ecs uses the standard AWS SDK credential chain: environment keys, the shared config and credentials files, web identity, container credentials and the instance metadata service. Profiles with `role_arn`, `credential_process` and SSO work. lazy-ecs checks that the credentials can be loaded before the screen opens. The SDK resolves them again for the first request and refreshes them when the provider supports it.
+
+### Profile
+
+lazy-ecs picks the profile in this order:
+
+1. `--profile NAME`. The credentials come from that profile only. Credentials in the environment are ignored.
+2. `AWS_DEFAULT_PROFILE`
+3. `AWS_PROFILE`
+4. The profile named `default`.
+
+A profile variable that is set but empty is an error. It does not fall through to the next one.
+
+### Region
+
+lazy-ecs picks the region in this order:
+
+1. `--region REGION`
+2. `AWS_REGION`
+3. `AWS_DEFAULT_REGION`
+4. The region in the selected profile.
+5. The EC2 instance metadata service (IMDS).
+
+When no region resolves, lazy-ecs prints a message that names the flag and both variables, and exits with code 2. It also exits with code 2 when the credentials cannot be loaded.
+
+### aws-vault
 
 ```bash
-lazy-ecs --profile your-profile-name
+aws-vault exec your-profile -- lazy-ecs
 ```
 
-### 2. Environment Variables
+aws-vault puts temporary credentials and the region in the environment. The header shows the value of `AWS_VAULT` as the profile name. Those credentials expire. When they do, lazy-ecs shows: "Your AWS credentials have expired. Start lazy-ecs again with fresh credentials. Under aws-vault, `exec --server` keeps them refreshed." Start lazy-ecs again with fresh credentials.
 
-```bash
-export AWS_DEFAULT_PROFILE=your-profile-name
-lazy-ecs
-```
+If you use `credential_process = aws-vault export --format=json your-profile` in `~/.aws/config`, run `lazy-ecs --profile your-profile` instead.
 
-### 3. AWS Vault
+## Coming from the Python version
 
-```bash
-aws-vault exec Platform-Test.AWSAdministratorAccess -- lazy-ecs
-```
+The Rust app does the same jobs as the Python app. The interface changed from prompts printed into your scrollback to one full-screen app. Lists no longer have pages: they scroll and filter with `/`. The cluster action menu is gone, because selecting a cluster shows its services directly. Status uses a symbol and colour instead of emoji. `--region` and `AWS_REGION` are new.
 
-### 4. Default Credentials Chain
-
-lazy-ecs will automatically use the standard AWS credentials chain:
-
-- Environment variables (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
-- AWS credentials file (~/.aws/credentials)
-- IAM instance profile (when running on EC2)
+[docs/rust/PORTING.md](docs/rust/PORTING.md#intended-differences) lists every intended difference with its reason.
 
 ## Roadmap
 
-Features listed in priority order (by ROI - implementation effort vs. usage frequency):
+Not built yet:
 
-- **Health check configuration** - Display health check settings and current status
-- **Export container environment** - Save environment variables to .env file
-- **Export task definition** - Save task definitions as JSON/YAML files
-- **Download logs to file** - Export CloudWatch logs for offline analysis
-- **Load balancer health** - Display target group health and routing
-- **Resource usage vs limits** - Show allocated vs actual CPU/memory with right-sizing recommendations
-- **Service update (image tag)** - Deploy new image version from CLI
-- **Service update (environment)** - Update environment variables
-- **Security groups** - Display networking and security configuration
-- **Auto-scaling configuration** - Display scaling policies and current metrics
-- **Task placement details** - Display placement constraints and actual host placement
-- **Port forwarding** - Direct local connection to container ports
-- **Service deployment history** - Timeline of deployments with rollback options
-- **Sparkline visualization** - Unicode trend indicators for metrics
-- **Multi-region support** - Work with ECS across AWS regions
-- **Multi-cluster support** - Compare resources across clusters
+- Health check configuration: show health check settings and current status
+- Export container environment to a `.env` file
+- Export task definitions as JSON or YAML
+- Download logs to a file
+- Load balancer health: target group health and routing
+- Resource usage against limits, with right-sizing hints
+- Service update: image tag and environment variables
+- Security groups
+- Auto-scaling configuration
+- Task placement details
+- Port forwarding to container ports
+- Service deployment history with rollback
+- Sparklines for the metrics view
+- Auto-refresh of service and task lists
+- Compare resources across clusters
+- A `--debug` flag that writes SDK tracing to a file
 
 ## Development
 
-### Prerequisites
-
-Install tools with [mise](https://mise.jdx.dev/):
+Tools come from [mise](https://mise.jdx.dev/):
 
 ```bash
 mise install
 ```
 
-### Setup
+| Command                | What it does                                                              |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `mise run ci`          | Format check, lint, tests, supply chain checks and the release size check |
+| `mise run fmt`         | Check Rust and Markdown formatting                                        |
+| `mise run lint`        | Clippy with warnings denied, plus the layering check                      |
+| `mise run test`        | Run the tests with cargo nextest                                          |
+| `mise run integration` | Run the AWS-layer tests against a local moto server                       |
+| `mise run deny`        | cargo-deny, cargo-shear and spelling                                      |
+| `mise run size`        | Release build, print the binary size, fail over the budget                |
+| `mise run duplicates`  | Reject duplicated Rust blocks                                             |
+| `mise run coverage`    | Write coverage to `target/lcov.info`                                      |
 
-```bash
-# Install dependencies
-uv sync
+The release binary is 4.99 MB on macOS arm64.
 
-# Install pre-commit hooks (runs ruff formatting/linting on commit)
-uv run pre-commit install
-```
-
-### Development Commands
-
-```bash
-# Run the CLI
-uv run lazy-ecs
-
-# Run tests
-uv run pytest
-
-# Format and lint code (with type annotation enforcement)
-uv run ruff format
-uv run ruff check --fix
-
-# Type checking with pyrefly
-uv run pyrefly check
-
-# Auto-add missing type annotations
-uv run pyrefly infer
-
-# Run tests with coverage
-uv run pytest --cov
-```
-
-See [CLAUDE.md](CLAUDE.md) for detailed development guidelines.
+See [CLAUDE.md](CLAUDE.md) for the code layout and the working rules, and [docs/rust/ARCHITECTURE.md](docs/rust/ARCHITECTURE.md) for the design.
