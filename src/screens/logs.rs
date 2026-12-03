@@ -287,42 +287,56 @@ fn is_python_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-fn strip_escapes(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        match chars.peek() {
-            Some('[') => {
-                chars.next();
-                chars
-                    .by_ref()
-                    .find(|byte| ('\u{40}'..='\u{7e}').contains(byte));
-            }
-            Some(']' | 'P' | 'X' | '^' | '_') => {
-                chars.next();
-                let mut escape = false;
-                for c in chars.by_ref() {
-                    if c == '\u{7}' || (escape && c == '\\') {
-                        break;
-                    }
-                    escape = c == '\u{1b}';
-                }
-            }
-            Some('\u{20}'..='\u{7e}') => {
-                while chars
-                    .next_if(|byte| ('\u{20}'..='\u{2f}').contains(byte))
-                    .is_some()
-                {}
-                chars.next_if(|byte| ('\u{30}'..='\u{7e}').contains(byte));
-            }
-            _ => {}
-        }
+#[derive(Debug, Clone, Copy)]
+enum State {
+    Text,
+    Escape,
+    EscapeIntermediate,
+    Csi,
+    Str,
+    StrEscape,
+}
+
+fn step(state: State, c: char) -> (State, Option<char>) {
+    const ESC: char = '\u{1b}';
+    if matches!(state, State::Text) {
+        return if c == ESC {
+            (State::Escape, None)
+        } else {
+            (State::Text, Some(c))
+        };
     }
-    out
+    if c == '\u{18}' || c == '\u{1a}' {
+        return (State::Text, None);
+    }
+    match (state, c) {
+        (State::Str, ESC) => (State::StrEscape, None),
+        (State::Escape, '[') => (State::Csi, None),
+        (State::Escape, ']' | 'P' | 'X' | '^' | '_') => (State::Str, None),
+        (State::Str, '\u{7}')
+        | (State::StrEscape, '\\')
+        | (State::Csi, '\u{40}'..='\u{7e}')
+        | (State::Escape | State::EscapeIntermediate, '\u{30}'..='\u{7e}') => (State::Text, None),
+        (State::StrEscape, _) => step(State::Escape, c),
+        (State::Str, _) => (State::Str, None),
+        (_, ESC) => (State::Escape, None),
+        (State::Escape | State::EscapeIntermediate, '\u{20}'..='\u{2f}') => {
+            (State::EscapeIntermediate, None)
+        }
+        (State::Csi, '\u{20}'..='\u{3f}') => (State::Csi, None),
+        _ => (State::Text, Some(c)),
+    }
+}
+
+fn strip_escapes(text: &str) -> String {
+    let mut state = State::Text;
+    text.chars()
+        .filter_map(|c| {
+            let (next, kept) = step(state, c);
+            state = next;
+            kept
+        })
+        .collect()
 }
 
 fn entry(event: &LogEvent, tz: &TimeZone) -> (LogEventKey, Vec<Line<'static>>) {
@@ -974,6 +988,29 @@ mod tests {
         for (input, expected) in cases {
             assert_eq!(strip_escapes(input), expected, "{input:?}");
         }
+    }
+
+    #[test]
+    fn cancelled_and_restarted_sequences() {
+        let cases = [
+            ("before\u{1b}P$qm\u{18}VISIBLE", "beforeVISIBLE"),
+            ("before\u{1b}P$qm\u{1a}VISIBLE", "beforeVISIBLE"),
+            ("a\u{1b}[3\u{18}b", "ab"),
+            ("a\u{1b}]0;title\u{1b}[31mred\u{1b}[0m", "ared"),
+            ("a\u{1b}[12\nb", "a\nb"),
+            ("a\u{1b}\u{1b}[1mb", "ab"),
+            ("a\u{1b}(\u{18}b", "ab"),
+            ("a\u{1b}]x\u{1b}", "a"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(strip_escapes(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_string_keeps_the_text_after_it_through_entry() {
+        let cancelled = event(AT, "before\u{1b}P$qm\u{18}VISIBLE", None);
+        assert_eq!(texts(&cancelled), ["[12:34:56] beforeVISIBLE"]);
     }
 
     #[test]
