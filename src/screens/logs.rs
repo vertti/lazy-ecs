@@ -51,7 +51,6 @@ impl LogsScreen {
     pub(crate) fn new(
         id: ScreenId,
         cluster: String,
-        _service: String,
         task_arn: String,
         container: ContainerDefinition,
     ) -> Self {
@@ -500,7 +499,6 @@ mod tests {
         LogsScreen::new(
             ScreenId::next(),
             "production".to_owned(),
-            "web-service".to_owned(),
             TASK_ARN.to_owned(),
             container,
         )
