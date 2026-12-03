@@ -5,9 +5,8 @@ use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
-use super::events::EventsScreen;
-use super::metrics::MetricsScreen;
 use super::task::TaskScreen;
+use super::{events, metrics};
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
@@ -114,12 +113,12 @@ impl ServiceScreen {
                 self.service.clone(),
                 arn,
             ))),
-            Choice::Events => Outcome::push(Box::new(EventsScreen::new(
+            Choice::Events => Outcome::push(Box::new(events::screen(
                 ScreenId::next(),
                 self.cluster.clone(),
                 self.service.clone(),
             ))),
-            Choice::Metrics => Outcome::push(Box::new(MetricsScreen::new(
+            Choice::Metrics => Outcome::push(Box::new(metrics::screen(
                 ScreenId::next(),
                 self.cluster.clone(),
                 self.service.clone(),
