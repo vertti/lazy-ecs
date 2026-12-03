@@ -1,0 +1,9 @@
+---
+source: src/screens/container.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Port mappings for container 'web':
+Container: 80 → Host: 8080 (tcp)
+Container: 53 → Host: dynamic (udp)
+Container: N/A → Host: 9000 (tcp)
+Total: 3 port mappings

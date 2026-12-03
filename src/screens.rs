@@ -69,14 +69,11 @@ macro_rules! stub_screen {
 pub(crate) mod cluster;
 pub(crate) mod clusters;
 pub(crate) mod compare;
-pub(crate) mod env;
+pub(crate) mod container;
 pub(crate) mod events;
 pub(crate) mod history;
 pub(crate) mod logs;
 pub(crate) mod metrics;
-pub(crate) mod ports;
-pub(crate) mod secrets;
 pub(crate) mod service;
 pub(crate) mod task;
 pub(crate) mod text;
-pub(crate) mod volumes;

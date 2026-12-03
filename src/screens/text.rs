@@ -192,6 +192,7 @@ mod tests {
     #[test]
     fn a_fixed_screen_shows_its_lines_and_asks_for_nothing() {
         let mut screen = fixed();
+        assert_eq!(screen.title(), "Fixed");
         assert_eq!(screen.on_enter(&test_context()), Vec::new());
         assert!(!screen.is_busy());
         assert_eq!(press(&mut screen, KeyCode::Char('r')), Vec::new());
@@ -248,6 +249,7 @@ mod tests {
             text(&mut screen),
             "AccessDeniedException: no\nPress r to retry"
         );
+        assert_eq!(press(&mut screen, KeyCode::Down), Vec::new());
         assert_eq!(press(&mut screen, KeyCode::Char('r')), the_request(&screen));
         assert!(screen.is_busy());
     }
@@ -270,6 +272,32 @@ mod tests {
         let mut fixed = fixed();
         fixed.on_response(clusters(1), &test_context());
         assert!(render(&mut fixed, 40, 5).starts_with("line 1"));
+    }
+
+    #[test]
+    fn a_response_that_is_not_the_answer_keeps_ready_and_failed_states() {
+        let other = || Response::StopTask(Ok(()));
+        let mut ready = TextScreen::loaded_by(
+            ScreenId::next(),
+            "Lines".to_owned(),
+            Request::Clusters,
+            |response, _ctx| matches!(response, Response::Clusters(_)).then(|| Ok(numbered(30))),
+        );
+        ready.on_enter(&test_context());
+        ready.on_response(clusters(1), &test_context());
+        render(&mut ready, 40, 5);
+        press(&mut ready, KeyCode::Down);
+        let outcome = ready.on_response(other(), &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(!ready.is_busy());
+        assert!(render(&mut ready, 40, 5).starts_with("line 2\nline 3"));
+
+        let mut failed = cluster_count();
+        failed.on_enter(&test_context());
+        failed.on_response(denied(), &test_context());
+        failed.on_response(other(), &test_context());
+        assert!(!failed.is_busy());
+        assert!(text(&mut failed).starts_with("AccessDeniedException: no"));
     }
 
     #[test]
