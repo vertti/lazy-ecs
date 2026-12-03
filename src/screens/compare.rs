@@ -170,11 +170,20 @@ fn diff_lines(
     lines
 }
 
+fn control_picture(c: char) -> String {
+    let picture = match u32::from(c) {
+        code @ 0..=0x1f => 0x2400_u32.checked_add(code).and_then(char::from_u32),
+        0x7f => Some('\u{2421}'),
+        _ => None,
+    };
+    picture.map_or_else(|| c.escape_default().to_string(), |p| p.to_string())
+}
+
 fn escape_control(text: &str) -> String {
     text.chars()
         .map(|c| {
             if c.is_control() {
-                c.escape_default().to_string()
+                control_picture(c)
             } else {
                 c.to_string()
             }
@@ -1002,15 +1011,19 @@ mod tests {
     #[test]
     fn escape_control_shows_control_characters_and_keeps_the_rest() {
         let cases = [
-            ("a\tb", "a\\tb"),
-            ("a\u{1b}b", "a\\u{1b}b"),
-            ("a\r\nb", "a\\r\\nb"),
+            ("a\tb", "a\u{2409}b"),
+            ("a\u{1b}b", "a\u{241b}b"),
+            ("a\r\nb", "a\u{240d}\u{240a}b"),
+            ("a\u{0}b", "a\u{2400}b"),
+            ("a\u{7f}b", "a\u{2421}b"),
+            ("a\u{85}b", "a\\u{85}b"),
             ("a b ü→", "a b ü→"),
             ("", ""),
         ];
         for (input, expected) in cases {
             assert_eq!(escape_control(input), expected, "{input:?}");
         }
+        assert_ne!(escape_control("a\tb"), escape_control("a\\tb"));
     }
 
     fn env_changed(old: &str, new: &str) -> TaskDefChange {
@@ -1045,7 +1058,7 @@ mod tests {
             [
                 "Environment variable changed (web):",
                 "   CONFIG:",
-                "   - a\\tb",
+                "   - a\u{2409}b",
                 "   + a b"
             ]
         );
@@ -1075,8 +1088,44 @@ mod tests {
         };
         assert_eq!(
             lines_for(&change),
-            ["Command changed (web):", "   - sh a\\tb", "   + sh a b"]
+            [
+                "Command changed (web):",
+                "   - sh a\u{2409}b",
+                "   + sh a b"
+            ]
         );
+    }
+
+    fn rendered_diff(old: &str, new: &str) -> String {
+        let mut source = current();
+        let mut target = definition(4, container("nginx:1.0"));
+        let first = source.containers.first_mut().expect("container");
+        first
+            .environment
+            .insert("CONFIG".to_owned(), old.to_owned());
+        let second = target.containers.first_mut().expect("container");
+        second
+            .environment
+            .insert("CONFIG".to_owned(), new.to_owned());
+        let mut diff = opened(source, Ok(target));
+        render(diff.as_mut(), 80, 24)
+    }
+
+    #[test]
+    fn a_rendered_diff_shows_a_line_break_and_a_tab_change() {
+        let rows: Vec<String> = rendered_diff("a\nb", "ab")
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let at = rows
+            .iter()
+            .position(|row| row == "   - a")
+            .expect("minus row");
+        assert_eq!(rows.get(at + 1).map(String::as_str), Some("b"));
+        assert_eq!(rows.get(at + 2).map(String::as_str), Some("   + ab"));
+        let tab = rendered_diff("a\tb", "a b");
+        assert!(tab.contains("   - a\u{2409}b"), "{tab}");
+        assert!(tab.contains("   + a b"), "{tab}");
     }
 
     #[test]
