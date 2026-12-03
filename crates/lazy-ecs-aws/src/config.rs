@@ -182,7 +182,6 @@ async fn check_credentials(config: &SdkConfig) -> Result<(), AwsError> {
 }
 
 #[derive(Clone, Debug)]
-#[expect(dead_code, reason = "clients are unused until units A2, A3 and A4")]
 pub struct Aws {
     pub(crate) ecs: aws_sdk_ecs::Client,
     pub(crate) logs: aws_sdk_cloudwatchlogs::Client,
