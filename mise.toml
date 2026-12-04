@@ -1,5 +1,5 @@
 [tools]
-dprint = "0.64.3"
+dprint = "0.66.1"
 uv = "0.12.18"
 rust = { version = "1.100.1", profile = "default", components = "llvm-tools" }
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
