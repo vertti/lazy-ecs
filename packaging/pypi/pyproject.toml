@@ -1,0 +1,33 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "lazy-ecs"
+description = "A fast terminal UI for browsing and managing Amazon ECS"
+readme = "../../README.md"
+authors = [{ name = "Janne Sinivirta", email = "janne.sinivirta@gmail.com" }]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.8"
+keywords = ["aws", "ecs", "cli", "terminal", "tui", "devops", "container", "fargate"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "Programming Language :: Rust",
+  "Topic :: System :: Systems Administration",
+  "Topic :: Utilities",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/vertti/lazy-ecs"
+Repository = "https://github.com/vertti/lazy-ecs"
+Issues = "https://github.com/vertti/lazy-ecs/issues"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "../../Cargo.toml"
+strip = true

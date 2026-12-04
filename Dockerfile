@@ -1,50 +1,13 @@
-# Build stage
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 as builder
+FROM --platform=$BUILDPLATFORM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS certs
+RUN apk add --no-cache ca-certificates && mkdir /home-lazyecs
 
-# Install build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install uv
-COPY --from=ghcr.io/astral-sh/uv:0.12.18@sha256:3adc3706091ce7c2fe595e669628caedd6d951551b92b258b7e7dbe06d9440bc /uv /usr/local/bin/uv
-
-# Set working directory
-WORKDIR /app
-
-# Copy project files
-COPY pyproject.toml README.md ./
-COPY src ./src
-
-# Build the package
-RUN uv build --wheel
-
-# Runtime stage
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
-
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-# Create non-root user
-RUN useradd -m -s /bin/bash lazyecs
-
-# Set working directory
-WORKDIR /app
-
-# Copy wheel from builder
-COPY --from=builder /app/dist/*.whl /tmp/
-
-# Install the package
-RUN pip install --no-cache-dir /tmp/*.whl && rm /tmp/*.whl
-
-# Copy entrypoint script
-COPY docker-entrypoint.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
-
-# Switch to non-root user
-USER lazyecs
-
-# Set entrypoint
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+FROM scratch
+ARG TARGETARCH
+# rustls-native-certs reads /etc/ssl/certs/ca-certificates.crt on Linux
+COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=certs --chown=1000:1000 /home-lazyecs /home/lazyecs
+COPY --chmod=755 docker-ctx/${TARGETARCH}/lazy-ecs /usr/local/bin/lazy-ecs
+COPY LICENSE /usr/share/licenses/lazy-ecs/LICENSE
+ENV HOME=/home/lazyecs
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/lazy-ecs"]

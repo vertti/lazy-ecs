@@ -1,0 +1,12 @@
+---
+source: src/screens/logs.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Tailing logs (following)
+Last 3 log entries for container 'web':
+Log group: /ecs/web
+Log stream: ecs/web/abc123
+Active filter: -healthcheck
+[12:34:56] Server starting
+[12:34:57] Listening on 8080
+[12:34:58] GET /health  200

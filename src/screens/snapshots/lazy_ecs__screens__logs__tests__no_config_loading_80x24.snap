@@ -1,0 +1,6 @@
+---
+source: src/screens/logs.rs
+expression: "render(&mut screen, 80, 24)"
+---
+Could not find log configuration for container 'web'
+Loading...

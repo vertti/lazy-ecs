@@ -1,0 +1,22 @@
+---
+source: src/screens/compare.rs
+expression: "render(&mut ready, 80, 24)"
+---
+Comparing: web:v5 → v4
+Found 6 changes:
+
+Task CPU changed:
+   - 256
+   + 512
+Image changed for 'web':
+   - nginx:1.0
+   + nginx:2.0
+Environment variable added (web):
+   + DEBUG=true
+Secret reference changed (web):
+   API_KEY: ARN updated
+Port mappings changed (web):
+   - 8080/tcp
+   + 80:3000/tcp
+Command changed (web):
+   + node server.js

@@ -1,0 +1,22 @@
+---
+source: src/ui/confirm.rs
+expression: rendered
+---
+
+
+
+
+
+
+
+          ┌ Confirm ─────────────────────────────────────────────────┐
+          │Force new deployment                                      │
+          │Target:  web-api in cluster production                    │
+          │Account: 123456789012                                     │
+          │Region:  eu-west-1                                        │
+          │                                                          │
+          │ECS will start a replacement task to maintain the         │
+          │service's desired count.                                  │
+          │                                                          │
+          │[ Yes (y) ]  [ No (n) ]                                   │
+          └──────────────────────────────────────────────────────────┘

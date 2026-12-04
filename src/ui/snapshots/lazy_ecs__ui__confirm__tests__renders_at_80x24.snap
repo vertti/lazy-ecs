@@ -1,0 +1,20 @@
+---
+source: src/ui/confirm.rs
+expression: "render(80, 24)"
+---
+
+
+
+
+
+
+
+
+          ┌ Confirm ─────────────────────────────────────────────────┐
+          │Force new deployment                                      │
+          │Target:  web-api in cluster production                    │
+          │Account: 123456789012                                     │
+          │Region:  eu-west-1                                        │
+          │                                                          │
+          │[ Yes (y) ]  [ No (n) ]                                   │
+          └──────────────────────────────────────────────────────────┘

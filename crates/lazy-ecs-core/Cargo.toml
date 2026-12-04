@@ -1,0 +1,23 @@
+[package]
+name = "lazy-ecs-core"
+version.workspace = true
+categories.workspace = true
+edition.workspace = true
+include = ["/src/**"]
+keywords.workspace = true
+license.workspace = true
+license-file = "../../LICENSE"
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Domain types and pure logic for lazy-ecs"
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

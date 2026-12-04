@@ -1,83 +1,357 @@
-name: Release to PyPI and Update Homebrew
+name: Release
 
+# A pushed v* tag releases. Pull requests that touch the release files run the same
+# jobs as a dry run: nothing publishes, pushes, or reads a secret.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - .dockerignore
+      - scripts/release/**
+      - packaging/**
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - mise.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOCKER_HUB_USERNAME: vertti
+  IMAGE_NAME: lazy-ecs
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write # IMPORTANT: this permission is mandatory for trusted publishing
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Checkout main repository
-        uses: actions/checkout@v7
-
-      - name: Install tools with mise
-        uses: jdx/mise-action@v5
-
-      - name: Install dependencies
-        run: uv sync --python 3.11
-
-      - name: Build package
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag against the workspace version
+        if: github.ref_type == 'tag'
+        run: scripts/release/check-version.sh "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install_args: "rust cargo-nextest"
+      - run: cargo nextest run --locked --workspace
+      - name: Check that every crate package lists LICENSE
         run: |
-          uv build
-          echo "PACKAGE_VERSION=$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> $GITHUB_ENV
+          for crate in lazy-ecs-core lazy-ecs-aws lazy-ecs; do
+            cargo package --list --locked -p "$crate" | grep -qx LICENSE
+          done
+      - name: Check that the three crates package and build
+        run: cargo publish --workspace --dry-run --locked
+      - name: Check the release scripts against a stub gh
+        run: scripts/release/test-create-release.sh
 
-      - name: Publish to PyPI
+  build:
+    needs: test
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.tier == 2 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              target: aarch64-apple-darwin,
+              runner: macos-latest,
+              tier: 1,
+              budget: 6000000,
+              compat: "",
+            }
+          - {
+              target: x86_64-unknown-linux-musl,
+              runner: ubuntu-24.04,
+              tier: 1,
+              budget: 9000000,
+              compat: "manylinux2014 musllinux_1_2",
+            }
+          - {
+              target: aarch64-unknown-linux-musl,
+              runner: ubuntu-24.04-arm,
+              tier: 1,
+              budget: 7000000,
+              compat: "manylinux2014 musllinux_1_2",
+            }
+          - {
+              target: x86_64-apple-darwin,
+              runner: macos-15-intel,
+              tier: 2,
+              budget: 7200000,
+              compat: "",
+            }
+          - {
+              target: x86_64-pc-windows-msvc,
+              runner: windows-latest,
+              tier: 2,
+              budget: 7200000,
+              compat: "",
+            }
+    env:
+      TARGET: ${{ matrix.target }}
+      BUDGET: ${{ matrix.budget }}
+      COMPAT: ${{ matrix.compat }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install_args: "rust uv"
+      - name: Install the musl toolchain
+        if: contains(matrix.target, 'linux-musl')
         run: |
-          uv publish
-
-      - name: Get PyPI download URL and SHA256
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add "$TARGET"
+          target_env="${TARGET//-/_}"
+          echo "CC_${target_env}=musl-gcc" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET"
+      - name: Check the binary size
         run: |
-          ./scripts/get-pypi-info.sh lazy-ecs ${{ env.PACKAGE_VERSION }} >> $GITHUB_ENV
-
-      - name: Generate dependency resources
+          bin="target/$TARGET/release/lazy-ecs"
+          if [ -f "$bin.exe" ]; then bin="$bin.exe"; fi
+          bytes=$(wc -c < "$bin" | tr -d ' ')
+          line="$TARGET: $bytes bytes, budget $BUDGET"
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$bytes" -gt "$BUDGET" ]; then
+            echo "over budget" >&2
+            exit 1
+          fi
+      - name: Check that the musl binary is static
+        if: contains(matrix.target, 'linux-musl')
+        run: scripts/release/check-static.sh "target/$TARGET/release/lazy-ecs"
+      - name: Run the binary
         run: |
-          RESOURCES=$(./scripts/generate-homebrew-resources.sh)
-          echo "HOMEBREW_RESOURCES<<EOF" >> $GITHUB_ENV
-          echo "$RESOURCES" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
+          bin="target/$TARGET/release/lazy-ecs"
+          if [ -f "$bin.exe" ]; then bin="$bin.exe"; fi
+          "$bin" --version
+      - name: Package
+        run: scripts/release/package.sh "$TARGET" dist
+      - name: Build the wheel and check its LICENSE and binary
+        run: |
+          # COMPAT holds zero or more platform tags, so it is deliberately unquoted.
+          # shellcheck disable=SC2086
+          scripts/release/build-wheel.sh "$TARGET" wheels $COMPAT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.target }}
+          path: wheels/*.whl
+          if-no-files-found: error
 
-      - name: Checkout homebrew tap
-        uses: actions/checkout@v7
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # Checkout empties the workspace, so it comes before the download.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+      - name: Create the release
+        run: scripts/release/create-release.sh "$TAG" dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+
+  publish-crates:
+    if: github.ref_type == 'tag'
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install_args: "rust"
+      - name: Publish the crates not yet on crates.io, in dependency order
+        run: | # zizmor: ignore[use-trusted-publishing] the owner chose a CARGO_REGISTRY_TOKEN secret
+          version="${TAG#v}"
+          for crate in lazy-ecs-core lazy-ecs-aws lazy-ecs; do
+            if curl -fs -o /dev/null -A "lazy-ecs release workflow" "https://crates.io/api/v1/crates/$crate/$version"; then
+              echo "$crate $version is already published"
+            else
+              cargo publish --locked -p "$crate"
+            fi
+          done
+        env:
+          TAG: ${{ github.ref_name }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  publish-pypi:
+    if: github.ref_type == 'tag'
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          skip-existing: true
+
+  docker:
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'pull_request' || needs.release.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*-linux-musl
+          path: archives
+      - name: Lay out the build context
+        run: |
+          mkdir -p docker-ctx/amd64 docker-ctx/arm64
+          tar -xzf archives/archive-x86_64-unknown-linux-musl/lazy-ecs-x86_64-unknown-linux-musl.tar.gz -C docker-ctx/amd64 lazy-ecs
+          tar -xzf archives/archive-aarch64-unknown-linux-musl/lazy-ecs-aarch64-unknown-linux-musl.tar.gz -C docker-ctx/arm64 lazy-ecs
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.ref_type == 'tag'
+        with:
+          username: ${{ env.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.DOCKER_HUB_USERNAME }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable={{is_default_branch}}
+      - name: Build the amd64 image for a smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: lazy-ecs:smoke
+      - name: Run the image
+        run: |
+          out=$(docker run --rm lazy-ecs:smoke --version)
+          echo "$out"
+          [[ "$out" == lazy-ecs* ]]
+      - name: Check that the image carries LICENSE
+        run: |
+          id=$(docker create lazy-ecs:smoke)
+          docker cp "$id:/usr/share/licenses/lazy-ecs/LICENSE" image-LICENSE
+          docker rm "$id" >/dev/null
+          cmp LICENSE image-LICENSE
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  homebrew:
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'pull_request' || needs.release.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: dist
+      - name: Generate the formula
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          args=()
+          for file in dist/*.sha256; do
+            target="${file#dist/lazy-ecs-}"
+            target="${target%%.*}"
+            args+=("$target=$(cut -d' ' -f1 "$file")")
+          done
+          mkdir -p tap
+          scripts/release/generate-formula.sh "$version" "${args[@]}" > tap/lazy-ecs.rb
+          cat tap/lazy-ecs.rb
+          ruby -c tap/lazy-ecs.rb
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref_type == 'tag'
         with:
           repository: vertti/homebrew-lazy-ecs
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
-
-      - name: Update formula
+          persist-credentials: false
+      - name: Push the formula
+        if: github.ref_type == 'tag'
+        working-directory: homebrew-tap
         run: |
-          cat > homebrew-tap/Formula/lazy-ecs.rb << EOF
-          class LazyEcs < Formula
-            include Language::Python::Virtualenv
-
-            desc "Interactive CLI tool for navigating AWS ECS clusters"
-            homepage "https://github.com/vertti/lazy-ecs"
-            url "${PYPI_DOWNLOAD_URL}"
-            sha256 "${PACKAGE_SHA256}"
-            license "MIT"
-
-            depends_on "python@3.11"
-
-          ${HOMEBREW_RESOURCES}
-
-            def install
-              virtualenv_install_with_resources
-              bin.install_symlink libexec/"bin/lazy-ecs"
-            end
-
-            test do
-              assert_match "lazy-ecs", shell_output("#{bin}/lazy-ecs --help")
-            end
-          end
-          EOF
-
-      - name: Commit and push changes
-        run: |
-          cd homebrew-tap
+          mkdir -p Formula
+          cp ../tap/lazy-ecs.rb Formula/lazy-ecs.rb
+          git add Formula/lazy-ecs.rb
+          if git diff --cached --quiet; then
+            echo "the formula is already current"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/lazy-ecs.rb
-          git commit -m "Update lazy-ecs to ${{ env.PACKAGE_VERSION }}"
-          git push
+          git commit -m "Update lazy-ecs to $VERSION"
+          git push https://github.com/vertti/homebrew-lazy-ecs.git HEAD:main
+        env:
+          GIT_ASKPASS: ${{ github.workspace }}/scripts/release/git-askpass.sh
+          GIT_TERMINAL_PROMPT: "0"
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

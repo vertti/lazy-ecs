@@ -7,27 +7,28 @@
   "labels": ["dependencies"],
   "packageRules": [
     {
-      "groupName": "boto3",
-      "matchPackageNames": ["boto3", "boto3-stubs"]
+      "groupName": "aws-sdk",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": [
+        "aws-config",
+        "aws-credential-types",
+        "aws-runtime",
+        "aws-sdk-*",
+        "aws-smithy-*",
+        "aws-types"
+      ]
+    },
+    {
+      "description": "Automerge cargo dev tooling (non-major)",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["insta"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
     },
     {
       "groupName": "uv",
       "matchPackageNames": ["uv", "astral-sh/uv", "ghcr.io/astral-sh/uv"],
       "separateMajorMinor": false
-    },
-    {
-      "description": "Automerge dev tooling (non-major)",
-      "matchPackageNames": [
-        "ruff",
-        "pytest",
-        "pytest-cov",
-        "pytest-mock",
-        "moto",
-        "pre-commit",
-        "pyrefly"
-      ],
-      "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
     },
     {
       "description": "Automerge lock file maintenance",

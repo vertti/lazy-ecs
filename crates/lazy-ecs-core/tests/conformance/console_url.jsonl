@@ -1,0 +1,66 @@
+{"args": ["us-east-1", "production"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["eu-west-1", "production"], "fn": "build_cluster_url", "ok": "https://eu-west-1.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["ap-southeast-2", "production"], "fn": "build_cluster_url", "ok": "https://ap-southeast-2.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["us-west-2", "production"], "fn": "build_cluster_url", "ok": "https://us-west-2.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["", "production"], "fn": "build_cluster_url", "ok": "https://.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["région-é", "production"], "fn": "build_cluster_url", "ok": "https://région-é.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["us-east-1", "production"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production"}
+{"args": ["us-east-1", "test-cluster-123"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/test-cluster-123"}
+{"args": ["us-east-1", "test-cluster"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/test-cluster"}
+{"args": ["us-east-1", "my-cluster"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/my-cluster"}
+{"args": ["us-east-1", "staging"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/staging"}
+{"args": ["us-east-1", ""], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/"}
+{"args": ["us-east-1", "klöster/名前"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/klöster/名前"}
+{"args": ["us-east-1", "a/b/c"], "fn": "build_cluster_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/a/b/c"}
+{"args": ["us-east-1", "production", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["eu-west-1", "production", "web-api"], "fn": "build_service_url", "ok": "https://eu-west-1.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["ap-southeast-2", "production", "web-api"], "fn": "build_service_url", "ok": "https://ap-southeast-2.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["us-west-2", "production", "web-api"], "fn": "build_service_url", "ok": "https://us-west-2.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["", "production", "web-api"], "fn": "build_service_url", "ok": "https://.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["région-é", "production", "web-api"], "fn": "build_service_url", "ok": "https://région-é.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["us-east-1", "production", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["us-east-1", "test-cluster-123", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/test-cluster-123/services/web-api"}
+{"args": ["us-east-1", "test-cluster", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/test-cluster/services/web-api"}
+{"args": ["us-east-1", "my-cluster", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/my-cluster/services/web-api"}
+{"args": ["us-east-1", "staging", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/staging/services/web-api"}
+{"args": ["us-east-1", "", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters//services/web-api"}
+{"args": ["us-east-1", "klöster/名前", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/klöster/名前/services/web-api"}
+{"args": ["us-east-1", "a/b/c", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/a/b/c/services/web-api"}
+{"args": ["us-east-1", "production", "web-api"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/web-api"}
+{"args": ["us-east-1", "production", "worker-service-v2"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/worker-service-v2"}
+{"args": ["us-east-1", "production", ""], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/"}
+{"args": ["us-east-1", "production", "サービス"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/サービス"}
+{"args": ["us-east-1", "production", "svc/with/slashes"], "fn": "build_service_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/services/svc/with/slashes"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["eu-west-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://eu-west-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["ap-southeast-2", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://ap-southeast-2.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["us-west-2", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-west-2.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["région-é", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://région-é.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["us-east-1", "test-cluster-123", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/test-cluster-123/tasks/abc123def456"}
+{"args": ["us-east-1", "test-cluster", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/test-cluster/tasks/abc123def456"}
+{"args": ["us-east-1", "my-cluster", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/my-cluster/tasks/abc123def456"}
+{"args": ["us-east-1", "staging", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/staging/tasks/abc123def456"}
+{"args": ["us-east-1", "", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters//tasks/abc123def456"}
+{"args": ["us-east-1", "klöster/名前", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/klöster/名前/tasks/abc123def456"}
+{"args": ["us-east-1", "a/b/c", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/a/b/c/tasks/abc123def456"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:eu-west-1:987654321098:task/my-cluster/xyz789abc123"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/xyz789abc123"}
+{"args": ["us-east-1", "production", "simple-task-id-123"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/simple-task-id-123"}
+{"args": ["us-east-1", "production", ""], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/arn:aws:ecs:us-east-1:123456789012:task"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/arn:aws:ecs:"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/production/"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:r:1:task/a/b/c/d"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/d"}
+{"args": ["us-east-1", "production", "arn:aws:ecs:us-east-1:123456789012:task/クラスター/タスク"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/タスク"}
+{"args": ["us-east-1", "production", "arn:aws:s3:::bucket/key"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/arn:aws:s3:::bucket/key"}
+{"args": ["us-east-1", "production", "arn:aws-cn:ecs:cn-north-1:123456789012:task/production/abc123"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/arn:aws-cn:ecs:cn-north-1:123456789012:task/production/abc123"}
+{"args": ["us-east-1", "production", "arn:aws-us-gov:ecs:us-gov-west-1:123456789012:task/production/abc123"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/arn:aws-us-gov:ecs:us-gov-west-1:123456789012:task/production/abc123"}
+{"args": ["us-east-1", "production", "ARN:AWS:ECS:us-east-1:123456789012:task/production/abc123"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/ARN:AWS:ECS:us-east-1:123456789012:task/production/abc123"}
+{"args": ["us-east-1", "production", " arn:aws:ecs:us-east-1:123456789012:task/production/abc123"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/ arn:aws:ecs:us-east-1:123456789012:task/production/abc123"}
+{"args": ["us-east-1", "production", "abc123def456"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/abc123def456"}
+{"args": ["us-east-1", "production", "a/b/c"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/a/b/c"}
+{"args": ["us-east-1", "production", "/leading/slash"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks//leading/slash"}
+{"args": ["us-east-1", "production", "trailing/slash/"], "fn": "build_task_url", "ok": "https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/production/tasks/trailing/slash/"}
