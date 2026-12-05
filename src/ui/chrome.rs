@@ -105,7 +105,7 @@ fn wanted_rows(statuses: &[Paragraph<'_>], width: u16) -> Vec<u16> {
         .collect()
 }
 
-// Older messages give up rows first, down to one row each.
+// Older messages give up rows first: down to one row each, then to none.
 fn fit_status_rows(mut rows: Vec<u16>, room: u16) -> Vec<u16> {
     let mut excess = rows.iter().sum::<u16>().saturating_sub(room);
     for floor in [1, 0] {
@@ -295,6 +295,19 @@ mod tests {
             let footer = rendered.lines().last().unwrap_or_default();
             assert!(footer.starts_with("enter open"), "{rendered}");
         }
+    }
+
+    #[test]
+    fn the_newest_results_win_when_there_are_more_than_rows() {
+        let mut model = loaded_model();
+        model.status = Some("first\nsecond\nthird\nfourth".to_owned());
+        let rendered = render(&mut model, 20, 5);
+        let rows: Vec<&str> = rendered.lines().map(str::trim).collect();
+        assert_eq!(
+            rows.get(1..4),
+            Some(["second", "third", "fourth"].as_slice())
+        );
+        assert!(rows.last().is_some_and(|row| row.starts_with("enter open")));
     }
 
     #[test]

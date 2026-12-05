@@ -1,5 +1,5 @@
 use lazy_ecs_core::arn;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use super::effect::Effect;
 use super::model::Model;
@@ -58,9 +58,29 @@ fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
     effects
 }
 
+// A held key repeats only where that is harmless: moving, scrolling and typing.
+fn may_repeat(model: &Model, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Up
+        | KeyCode::Down
+        | KeyCode::Left
+        | KeyCode::Right
+        | KeyCode::PageUp
+        | KeyCode::PageDown
+        | KeyCode::Backspace
+        | KeyCode::Delete
+        | KeyCode::Char('j' | 'k') => true,
+        KeyCode::Char(_) => is_typing(model),
+        _ => false,
+    }
+}
+
 fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if is_ctrl_c(key) {
         return vec![Effect::Quit];
+    }
+    if key.kind == KeyEventKind::Repeat && !may_repeat(model, key) {
+        return Vec::new();
     }
     if !model.help && is_chord(key) && !is_typing(model) {
         return Vec::new();
@@ -475,6 +495,59 @@ mod tests {
         let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
         assert_eq!(update(&mut model, paste("y")), Vec::new());
         assert_eq!(log.borrow().len(), 0);
+    }
+
+    fn repeat(code: KeyCode) -> Msg {
+        Msg::Key(KeyEvent::new_with_kind(
+            code,
+            KeyModifiers::NONE,
+            KeyEventKind::Repeat,
+        ))
+    }
+
+    #[test]
+    fn a_held_command_key_acts_once() {
+        for code in [
+            KeyCode::Char('q'),
+            KeyCode::Char('b'),
+            KeyCode::Char('?'),
+            KeyCode::Char('p'),
+            KeyCode::Esc,
+            KeyCode::Enter,
+        ] {
+            let log = Log::default();
+            let mut model = model_with(vec![
+                TestScreen::boxed(false, &log),
+                TestScreen::boxed(false, &log),
+            ]);
+            assert_eq!(update(&mut model, repeat(code)), Vec::new(), "{code:?}");
+            assert_eq!(log.borrow().len(), 0, "{code:?}");
+            assert_eq!(model.screens.len(), 2, "{code:?}");
+            assert!(!model.help, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_key_does_not_close_help() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        model.help = true;
+        update(&mut model, repeat(KeyCode::Char('?')));
+        assert!(model.help);
+    }
+
+    #[test]
+    fn a_held_key_still_moves_and_types() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        update(&mut model, repeat(KeyCode::Down));
+        update(&mut model, repeat(KeyCode::Char('j')));
+        update(&mut model, repeat(KeyCode::Char('z')));
+        assert_eq!(log.borrow().len(), 2);
+        let mut typing = model_with(vec![TestScreen::boxed(true, &log)]);
+        update(&mut typing, repeat(KeyCode::Char('z')));
+        update(&mut typing, repeat(KeyCode::Backspace));
+        assert_eq!(log.borrow().len(), 4);
     }
 
     #[test]

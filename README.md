@@ -181,7 +181,7 @@ Reload:
 
 While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
 
-Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. A key held with `Ctrl` or `Alt` does nothing outside a text field, except `Ctrl-C`.
+Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. A key held with `Ctrl` or `Alt` does nothing outside a text field, except that `Ctrl-C` quits and any key closes the help.
 
 Action keys, shown in brackets in the lists:
 
