@@ -64,7 +64,7 @@ pub(crate) fn screen(id: ScreenId, cluster: String, service: String) -> TextScre
 | Stay                                              | `Outcome::default()`                                         |
 | Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))` |
 | Ask for I/O                                       | `Outcome::effects(vec![...])`                                |
-| Show one line above the footer until the next key | `Outcome::status(text)`                                      |
+| Show one line above the footer until the next key | `Outcome { status: Some(text), ..Outcome::default() }`       |
 
 `Effect::OpenUrl` sets the status line itself ("Opening <url>"), and a failure to open the browser replaces it. Do not add a status for it.
 

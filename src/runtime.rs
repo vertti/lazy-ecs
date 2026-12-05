@@ -91,7 +91,7 @@ async fn event_loop(
 
 fn msg_from_event(event: &Event) -> Option<Msg> {
     match event {
-        Event::Key(key) if key.kind == KeyEventKind::Press => Some(Msg::Key(*key)),
+        Event::Key(key) if key.kind != KeyEventKind::Release => Some(Msg::Key(*key)),
         Event::Paste(text) => Some(Msg::Paste(text.clone())),
         _ => None,
     }
@@ -309,20 +309,36 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test(flavor = "current_thread")]
     async fn bracketed_paste_is_on_for_the_session_and_off_after_it() {
-        let mut out = Vec::new();
-        let value = with_bracketed_paste(&mut out, async { 7 }).await;
-        assert_eq!(value, 7);
-        assert_eq!(out, b"\x1b[?2004h\x1b[?2004l");
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        #[derive(Clone, Default)]
+        struct Written(Rc<RefCell<Vec<u8>>>);
+        impl Write for Written {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.borrow_mut().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let out = Written::default();
+        let session = async { out.0.borrow().clone() };
+        let during = with_bracketed_paste(&mut out.clone(), session).await;
+        assert_eq!(during, b"\x1b[?2004h");
+        assert_eq!(*out.0.borrow(), b"\x1b[?2004h\x1b[?2004l");
     }
 
     #[test]
-    fn only_a_key_press_is_a_message() {
+    fn a_key_release_is_no_message_and_a_repeat_keeps_its_kind() {
         let y = |kind| KeyEvent::new_with_kind(KeyCode::Char('y'), KeyModifiers::NONE, kind);
-        for kind in [KeyEventKind::Release, KeyEventKind::Repeat] {
-            assert_eq!(msg_from_event(&Event::Key(y(kind))), None, "{kind:?}");
+        let release = y(KeyEventKind::Release);
+        assert_eq!(msg_from_event(&Event::Key(release)), None);
+        for kind in [KeyEventKind::Press, KeyEventKind::Repeat] {
+            let sent = y(kind);
+            assert_eq!(msg_from_event(&Event::Key(sent)), Some(Msg::Key(sent)));
         }
-        let press = y(KeyEventKind::Press);
-        assert_eq!(msg_from_event(&Event::Key(press)), Some(Msg::Key(press)));
     }
 
     #[tokio::test(flavor = "current_thread")]

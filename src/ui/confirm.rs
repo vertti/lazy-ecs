@@ -1,5 +1,5 @@
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -53,6 +53,9 @@ impl Confirm {
     }
 
     pub(crate) const fn on_key(&mut self, key: KeyEvent) -> Option<Answer> {
+        if matches!(key.kind, KeyEventKind::Repeat) {
+            return None;
+        }
         match key.code {
             KeyCode::Char('y' | 'Y') => self.affirm(),
             KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(Answer::No),
@@ -120,6 +123,8 @@ impl Confirm {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::crossterm::event::KeyModifiers;
+
     use super::*;
     use crate::ui::testing::{key, render_frame, test_context};
 
@@ -139,6 +144,16 @@ mod tests {
         let mut dialog = unseen();
         drawn_at(&mut dialog, 80, 24);
         dialog
+    }
+
+    #[test]
+    fn a_repeated_key_answers_nothing() {
+        let mut dialog = confirm();
+        for code in [KeyCode::Char('y'), KeyCode::Char('n'), KeyCode::Enter] {
+            let repeat = KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Repeat);
+            assert_eq!(dialog.on_key(repeat), None, "{code:?}");
+        }
+        assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), Some(Answer::Yes));
     }
 
     #[test]

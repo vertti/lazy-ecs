@@ -62,7 +62,7 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if is_ctrl_c(key) {
         return vec![Effect::Quit];
     }
-    if is_chord(key) && !is_typing(model) {
+    if !model.help && is_chord(key) && !is_typing(model) {
         return Vec::new();
     }
     model.status = None;
@@ -93,16 +93,25 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<Effect> {
+    let shown = response.write_status().and_then(|_| model.status.take());
+    let effects = deliver(model, origin, response);
+    if let Some(shown) = shown {
+        model.status = Some(match model.status.take() {
+            Some(result) => format!("{shown}\n{result}"),
+            None => shown,
+        });
+    }
+    effects
+}
+
+fn deliver(model: &mut Model, origin: ScreenId, response: Response) -> Vec<Effect> {
     let Some(position) = model
         .screens
         .iter()
         .position(|screen| screen.id() == origin)
     else {
         if let Some(result) = response.write_status() {
-            model.status = Some(match model.status.take() {
-                Some(shown) => format!("{shown}\n{result}"),
-                None => result,
-            });
+            model.status = Some(result);
         }
         return Vec::new();
     };
@@ -466,6 +475,33 @@ mod tests {
         let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
         assert_eq!(update(&mut model, paste("y")), Vec::new());
         assert_eq!(log.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_chord_closes_help_and_reaches_nothing() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        model.help = true;
+        let effects = update(&mut model, chord(KeyCode::Enter, KeyModifiers::ALT));
+        assert_eq!(effects, Vec::new());
+        assert!(!model.help);
+        assert_eq!(log.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_write_result_from_a_screen_on_the_stack_keeps_the_shown_status() {
+        let log = Log::default();
+        let below = TestScreen::boxed(false, &log);
+        let origin = below.id();
+        let mut model = model_with(vec![below, TestScreen::boxed(false, &log)]);
+        model.status = Some("Failed to stop task fedcba98: no".to_owned());
+        on_response(&mut model, origin, deployment(Ok(())));
+        assert_eq!(
+            model.status.as_deref(),
+            Some("Failed to stop task fedcba98: no\nfrom response")
+        );
+        on_response(&mut model, origin, Response::LogGroups(Ok(Vec::new())));
+        assert_eq!(model.status.as_deref(), Some("from response"));
     }
 
     #[test]
