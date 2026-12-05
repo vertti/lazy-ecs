@@ -69,7 +69,7 @@ fn may_repeat(model: &Model, key: KeyEvent) -> bool {
         | KeyCode::PageDown
         | KeyCode::Backspace
         | KeyCode::Delete
-        | KeyCode::Char('j' | 'k') => true,
+        | KeyCode::Char('j' | 'k') => !model.help,
         KeyCode::Char(_) => is_typing(model),
         _ => false,
     }
@@ -532,8 +532,11 @@ mod tests {
         let log = Log::default();
         let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
         model.help = true;
-        update(&mut model, repeat(KeyCode::Char('?')));
-        assert!(model.help);
+        for code in [KeyCode::Char('?'), KeyCode::Down, KeyCode::Backspace] {
+            update(&mut model, repeat(code));
+            assert!(model.help, "{code:?}");
+        }
+        assert_eq!(log.borrow().len(), 0);
     }
 
     #[test]
