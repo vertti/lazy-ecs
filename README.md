@@ -87,7 +87,6 @@ Stopped task history fetch is capped at 50 tasks.
   ✗ STOPPED        scheduler-ta v5       01/15 10:00 Task stopped by service sch
   ✗ STOPPED        undated-task v5       Unknown     Task manually stopped by us
 
-
 Summary: 1 running, 3 stopped/failed
 ```
 
@@ -147,10 +146,7 @@ Two actions change anything. Both ask for confirmation, and the dialog names the
   [e] Show service events
   [m] Show metrics
   [o] Open in AWS console
-  [f] Force new deployment
-
-
-          ┌ Confirm ─────────────────────────────────────────────────┐
+  [f] Forc┌ Confirm ─────────────────────────────────────────────────┐
           │Force new deployment                                      │
           │Target:  web-api in cluster production                    │
           │Account: 123456789012                                     │

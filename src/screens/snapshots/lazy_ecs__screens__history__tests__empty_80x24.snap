@@ -2,5 +2,5 @@
 source: src/screens/history.rs
 expression: "render(&mut screen, 80, 24)"
 ---
-  Status         Task ID      Revision Created     Status Details
-No task history found for this service
+    Status         Task ID      Revision Created     Status Details
+  No task history found for this service

@@ -795,7 +795,26 @@ mod tests {
     fn empty_snapshots() {
         let mut screen = loaded(Vec::new());
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("empty_20x5", render(&mut screen, 20, 5));
+        insta::assert_snapshot!("empty_40x5", render(&mut screen, 40, 5));
+    }
+
+    fn column_of(shown: &str, word: &str) -> Option<usize> {
+        let line = shown.lines().find(|line| line.contains(word))?;
+        line.split(word).next().map(|before| before.chars().count())
+    }
+
+    #[test]
+    fn the_column_header_lines_up_with_the_rows_and_stays_put_without_rows() {
+        let with_rows = render(&mut loaded(sample()), 80, 24);
+        let without_rows = render(&mut loaded(Vec::new()), 80, 24);
+        let header = column_of(&with_rows, "Status  ");
+        assert!(header.is_some(), "{with_rows}");
+        assert_eq!(header, column_of(&with_rows, "RUNNING"), "{with_rows}");
+        assert_eq!(
+            header,
+            column_of(&without_rows, "Status  "),
+            "{without_rows}"
+        );
     }
 
     #[test]

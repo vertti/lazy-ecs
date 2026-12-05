@@ -191,7 +191,7 @@ impl<V: Clone + PartialEq> Menu<V> {
 
     fn heading_line(&self, visible: usize) -> Line<'static> {
         if !self.counted {
-            return Line::styled(self.heading.clone(), theme::HEADER);
+            return Line::styled(format!("  {}", self.heading), theme::HEADER);
         }
         let total = self.items.len();
         let count = if visible == total {
@@ -199,13 +199,19 @@ impl<V: Clone + PartialEq> Menu<V> {
         } else {
             format!("{visible} of {total}")
         };
-        Line::styled(format!("{} ({count})", self.heading), theme::HEADER)
+        Line::styled(format!("  {} ({count})", self.heading), theme::HEADER)
     }
 
     pub(crate) fn draw(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        let item_count = self.visible_items().len();
+        let notice = self.notice().map(|text| format!("  {text}"));
         let show_filter = self.filtering || !self.filter.is_empty();
-        let [filter_area, list_area] = Layout::vertical([
-            Constraint::Length(u16::from(show_filter)),
+        let [filter_height, notice_height, heading_height] =
+            fit_fixed_rows_by_priority(area.height, [show_filter, notice.is_some(), true]);
+        let [filter_area, heading_area, notice_area, list_area] = Layout::vertical([
+            Constraint::Length(filter_height),
+            Constraint::Length(heading_height),
+            Constraint::Length(notice_height),
             Constraint::Min(0),
         ])
         .areas(area);
@@ -223,18 +229,18 @@ impl<V: Clone + PartialEq> Menu<V> {
             };
             frame.render_widget(Paragraph::new(line), filter_area);
         }
+        frame.render_widget(Paragraph::new(self.heading_line(item_count)), heading_area);
+        if let Some(text) = notice {
+            frame.render_widget(Paragraph::new(Line::styled(text, theme::DIM)), notice_area);
+        }
 
-        let visible = self.visible_items();
-        let item_count = visible.len();
-        let mut rows = vec![ListItem::new(self.heading_line(item_count))];
-        rows.extend(
-            self.notice()
-                .map(|text| ListItem::new(Line::styled(text.to_owned(), theme::DIM))),
-        );
-        let before_items = rows.len();
-        rows.extend(visible.iter().map(|item| ListItem::new(item.label.clone())));
-        let section_gap = if self.actions.is_empty() { 0 } else { 2 };
-        if section_gap > 0 {
+        let mut rows: Vec<ListItem<'static>> = self
+            .visible_items()
+            .iter()
+            .map(|item| ListItem::new(item.label.clone()))
+            .collect();
+        let section_rows = if self.actions.is_empty() { 0 } else { 2 };
+        if section_rows > 0 {
             rows.push(ListItem::new(Line::raw("")));
             rows.push(ListItem::new(Line::styled("Actions", theme::HEADER)));
         }
@@ -244,19 +250,29 @@ impl<V: Clone + PartialEq> Menu<V> {
                 Span::raw(format!(" {}", action.label)),
             ]))
         }));
-        let mut row = self.selected.saturating_add(before_items);
-        if self.selected >= item_count {
-            row = row.saturating_add(section_gap);
-        }
+        let row = if self.selected >= item_count {
+            self.selected.saturating_add(section_rows)
+        } else {
+            self.selected
+        };
         let list = List::new(rows)
             .highlight_style(theme::SELECTED)
             .highlight_symbol("> ");
         let mut state = ListState::default()
-            .with_offset(if self.selected == 0 { 0 } else { self.offset })
+            .with_offset(self.offset)
             .with_selected((item_count > 0 || !self.actions.is_empty()).then_some(row));
         frame.render_stateful_widget(list, list_area, &mut state);
         self.offset = state.offset();
     }
+}
+
+fn fit_fixed_rows_by_priority(height: u16, wanted: [bool; 3]) -> [u16; 3] {
+    let mut left = height.saturating_sub(1);
+    wanted.map(|wants| {
+        let taken = u16::from(wants).min(left);
+        left = left.saturating_sub(taken);
+        taken
+    })
 }
 
 #[cfg(test)]
@@ -329,7 +345,7 @@ mod tests {
         press(&mut menu, KeyCode::Home);
         assert_eq!(press(&mut menu, KeyCode::Enter), Some("item-00".to_owned()));
         press(&mut menu, KeyCode::PageDown);
-        assert_eq!(press(&mut menu, KeyCode::Enter), Some("item-10".to_owned()));
+        assert_eq!(press(&mut menu, KeyCode::Enter), Some("item-09".to_owned()));
         press(&mut menu, KeyCode::PageUp);
         assert_eq!(press(&mut menu, KeyCode::Enter), Some("item-00".to_owned()));
     }
@@ -592,38 +608,104 @@ mod tests {
         assert_eq!(selected, ["> [o] Open in AWS console"]);
     }
 
+    fn selected_line(shown: &str) -> Option<&str> {
+        shown.lines().find(|line| line.starts_with('>'))
+    }
+
+    fn highlighted_value(shown: &str) -> Option<String> {
+        let label = selected_line(shown)?.trim_start_matches("> ").trim_end();
+        Some(if label.starts_with("[o]") {
+            "open".to_owned()
+        } else {
+            label.to_owned()
+        })
+    }
+
+    fn assert_highlight_is_what_enter_chooses(menu: &mut Menu<String>, height: u16) {
+        let shown = render(menu, 40, height);
+        assert_eq!(
+            highlighted_value(&shown),
+            press(menu, KeyCode::Enter),
+            "{shown}"
+        );
+    }
+
     #[test]
-    fn the_selected_row_stays_visible_when_headings_leave_no_room() {
+    fn a_no_match_notice_and_the_selected_action_fit_in_four_rows() {
+        let mut menu = menu(&["alpha"]);
+        press(&mut menu, KeyCode::Char('/'));
+        type_text(&mut menu, "zzz");
+        let shown = render(&mut menu, 40, 4);
+        assert!(shown.contains("No matches"), "{shown}");
+        assert_eq!(
+            selected_line(&shown).map(str::trim_end),
+            Some("> [o] Open in AWS console")
+        );
+    }
+
+    #[test]
+    fn the_empty_notice_and_the_selected_action_fit_in_three_rows() {
+        let shown = render(&mut menu(&[]), 40, 3);
+        assert!(shown.contains("Nothing here"), "{shown}");
+        assert_eq!(
+            selected_line(&shown).map(str::trim_end),
+            Some("> [o] Open in AWS console")
+        );
+    }
+
+    #[test]
+    fn a_selected_row_is_visible_at_every_small_height() {
         let names: Vec<String> = (0..10).map(|n| format!("item-{n}")).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut menu = menu(&refs);
-        for rows in [1, 2, 3, 5] {
+        for height in 1..=5 {
+            let mut empty = menu(&[]);
+            let mut no_match = menu(&["alpha"]);
+            press(&mut no_match, KeyCode::Char('/'));
+            type_text(&mut no_match, "zzz");
+            let mut full = menu(&refs);
             for code in [KeyCode::Home, KeyCode::Down, KeyCode::End] {
-                press(&mut menu, code);
-                let shown = render(&mut menu, 20, rows);
-                assert!(
-                    shown.lines().any(|line| line.starts_with('>')),
-                    "{rows} rows:\n{shown}"
-                );
+                press(&mut full, code);
+                let shown = render(&mut full, 20, height);
+                assert!(selected_line(&shown).is_some(), "{height} rows:\n{shown}");
+            }
+            for menu in [&mut empty, &mut no_match] {
+                let shown = render(menu, 20, height);
+                assert!(selected_line(&shown).is_some(), "{height} rows:\n{shown}");
             }
         }
     }
 
     #[test]
-    fn home_scrolls_back_to_the_heading() {
+    fn the_highlighted_row_is_the_value_enter_chooses() {
+        let mut menu = menu(&["alpha", "beta", "gamma"]);
+        press(&mut menu, KeyCode::Char('/'));
+        type_text(&mut menu, "a");
+        press(&mut menu, KeyCode::Enter);
+        press(&mut menu, KeyCode::End);
+        assert_highlight_is_what_enter_chooses(&mut menu, 8);
+        press(&mut menu, KeyCode::Home);
+        assert_highlight_is_what_enter_chooses(&mut menu, 8);
+    }
+
+    #[test]
+    fn the_highlighted_row_follows_a_kept_selection_after_a_reorder() {
+        let mut menu = menu(&["alpha", "beta", "gamma"]);
+        press(&mut menu, KeyCode::Char('j'));
+        press(&mut menu, KeyCode::Char('j'));
+        menu.set_items(vec![item("gamma"), item("beta"), item("alpha")]);
+        assert_highlight_is_what_enter_chooses(&mut menu, 8);
+    }
+
+    #[test]
+    fn the_heading_stays_on_the_first_row_while_the_list_scrolls() {
         let names: Vec<String> = (0..30).map(|n| format!("item-{n:02}")).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut menu = menu(&refs);
         render(&mut menu, 30, 5);
         press(&mut menu, KeyCode::End);
-        render(&mut menu, 30, 5);
-        press(&mut menu, KeyCode::Home);
         let shown = render(&mut menu, 30, 5);
-        assert_eq!(
-            lines(&shown)[..2],
-            ["  Things (30)", "> item-00"],
-            "{shown}"
-        );
+        assert_eq!(lines(&shown)[0], "  Things (30)", "{shown}");
+        assert!(selected_line(&shown).is_some(), "{shown}");
     }
 
     #[test]

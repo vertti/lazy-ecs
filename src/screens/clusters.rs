@@ -295,7 +295,7 @@ mod tests {
     fn empty_snapshots() {
         let mut screen = loaded(&[]);
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("empty_20x5", render(&mut screen, 20, 5));
+        insta::assert_snapshot!("empty_24x5", render(&mut screen, 24, 5));
     }
 
     #[test]

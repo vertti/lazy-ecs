@@ -2,5 +2,5 @@
 source: src/screens/clusters.rs
 expression: "render(&mut screen, 80, 24)"
 ---
-Clusters (0)
-No ECS clusters found
+  Clusters (0)
+  No ECS clusters found
