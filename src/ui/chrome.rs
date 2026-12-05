@@ -1,12 +1,13 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::theme;
 use crate::app::{Hint, Model};
 
 const SPINNER: [&str; 4] = ["|", "/", "-", "\\"];
+const MAX_STATUS_ROWS: usize = 3;
 
 pub(crate) const fn hint(key: &'static str, label: &'static str) -> Hint {
     Hint { key, label }
@@ -24,10 +25,14 @@ const HELP_KEYS: [Hint; 6] = [
 ];
 
 pub(crate) fn draw(frame: &mut Frame<'_>, model: &mut Model) {
-    let [header, body, status, footer] = Layout::vertical([
+    let status = status_paragraph(model);
+    let status_rows = status.as_ref().map_or(0, |status| {
+        status.line_count(frame.area().width).min(MAX_STATUS_ROWS)
+    });
+    let [header, body, status_area, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
-        Constraint::Length(u16::from(model.status.is_some())),
+        Constraint::Length(u16::try_from(status_rows).unwrap_or(u16::MAX)),
         Constraint::Length(1),
     ])
     .areas(frame.area());
@@ -35,7 +40,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, model: &mut Model) {
     if let Some(screen) = model.screens.last_mut() {
         screen.draw(frame, body, &model.context);
     }
-    draw_status(frame, status, model);
+    if let Some(status) = status {
+        frame.render_widget(status, status_area);
+    }
     draw_footer(frame, footer, model);
     if model.help {
         draw_help(frame, body, model);
@@ -77,13 +84,9 @@ fn context_text(model: &Model) -> String {
     parts.join("  ")
 }
 
-fn draw_status(frame: &mut Frame<'_>, area: Rect, model: &Model) {
-    if let Some(text) = &model.status {
-        frame.render_widget(
-            Paragraph::new(Line::styled(text.clone(), theme::STATUS)),
-            area,
-        );
-    }
+fn status_paragraph(model: &Model) -> Option<Paragraph<'static>> {
+    let text = model.status.clone()?;
+    Some(Paragraph::new(Line::styled(text, theme::STATUS)).wrap(Wrap { trim: false }))
 }
 
 fn hint_spans(hints: &[Hint]) -> Vec<Span<'static>> {
@@ -222,6 +225,29 @@ mod tests {
         let mut model = loaded_model();
         model.status = Some("Opening https://example.com".to_owned());
         insta::assert_snapshot!("status_80x24", render(&mut model, 80, 6));
+    }
+
+    #[test]
+    fn a_long_status_wraps_so_its_end_stays_visible() {
+        let mut model = loaded_model();
+        model.status = Some(format!(
+            "Failed to stop task: {} end-of-message",
+            "x".repeat(100)
+        ));
+        let rendered = render(&mut model, 80, 8);
+        assert!(rendered.contains("end-of-message"), "{rendered}");
+        assert!(rendered.contains("q quit"), "{rendered}");
+    }
+
+    #[test]
+    fn a_status_takes_at_most_three_rows() {
+        let mut model = loaded_model();
+        model.status = Some("word ".repeat(200));
+        let rendered = render(&mut model, 40, 10);
+        let rows = rendered.lines().filter(|line| line.contains("word"));
+        assert_eq!(rows.count(), 3, "{rendered}");
+        let footer = rendered.lines().last().unwrap_or_default();
+        assert!(footer.starts_with("enter open"), "{rendered}");
     }
 
     #[test]
