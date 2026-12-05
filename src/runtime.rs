@@ -3,7 +3,10 @@ use std::io;
 use std::pin::pin;
 use std::time::Duration;
 
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyEventKind,
+};
+use crossterm::execute;
 use futures_util::{Stream, StreamExt as _};
 use lazy_ecs_aws::{Aws, AwsError};
 use lazy_ecs_core::logs::LogEvent;
@@ -31,7 +34,11 @@ pub(crate) fn block_on<T>(future: impl Future<Output = T>) -> io::Result<T> {
 )]
 pub(crate) async fn run(aws: &Aws, context: Context, root: Box<dyn Screen>) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
-    let result = event_loop(&mut terminal, aws, context, root).await;
+    let result = match execute!(io::stdout(), EnableBracketedPaste) {
+        Ok(()) => event_loop(&mut terminal, aws, context, root).await,
+        Err(err) => Err(err),
+    };
+    drop(execute!(io::stdout(), DisableBracketedPaste));
     ratatui::restore();
     result
 }
@@ -80,6 +87,7 @@ async fn event_loop(
 fn msg_from_event(event: &Event) -> Option<Msg> {
     match event {
         Event::Key(key) if key.kind != KeyEventKind::Release => Some(Msg::Key(*key)),
+        Event::Paste(text) => Some(Msg::Paste(text.clone())),
         _ => None,
     }
 }
@@ -245,6 +253,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::Poll;
 
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use futures_util::stream;
     use tokio::task::yield_now;
 
@@ -276,6 +285,22 @@ mod tests {
 
     fn tails() -> Tails {
         Tails::new(mpsc::unbounded_channel().0)
+    }
+
+    #[test]
+    fn a_paste_is_one_message_and_never_key_presses() {
+        let pasted = Event::Paste("sy".to_owned());
+        assert_eq!(msg_from_event(&pasted), Some(Msg::Paste("sy".to_owned())));
+    }
+
+    #[test]
+    fn a_key_release_is_no_message() {
+        let release = KeyEvent::new_with_kind(
+            KeyCode::Char('y'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
+        assert_eq!(msg_from_event(&Event::Key(release)), None);
     }
 
     #[tokio::test(flavor = "current_thread")]

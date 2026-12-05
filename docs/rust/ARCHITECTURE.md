@@ -112,6 +112,7 @@ Elm style, with effects as data. Everything a test needs to drive is a plain fun
 ```rust
 pub enum Msg {
     Key(KeyEvent),
+    Paste(String),                                   // a bracketed paste, never key presses
     Tick,
     Aws { origin: ScreenId, response: Response },
     Status(String),                                  // from the runtime, for the status line
@@ -130,7 +131,8 @@ pub trait Screen {
     fn title(&self) -> String;                       // breadcrumb segment
     fn hints(&self) -> Vec<Hint>;                    // footer key hints
     fn is_busy(&self) -> bool;                       // loading or tailing; drives the tick
-    fn wants_text_input(&self) -> bool { false }     // true while a text input has focus
+    fn wants_text_input(&self) -> bool { false }     // true while a text input or a dialog has focus
+    fn has_dialog(&self) -> bool { false }           // true while a confirm dialog is open
     fn on_enter(&mut self, ctx: &Context) -> Vec<Effect>;
     fn on_key(&mut self, key: KeyEvent, ctx: &Context) -> Outcome;
     fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome;
@@ -145,10 +147,10 @@ pub struct Context {
 }
 
 pub struct Outcome { pub nav: Nav, pub effects: Vec<Effect>, pub status: Option<String> }
-pub enum Nav { Stay, Push(Box<dyn Screen>), Pop }
+pub enum Nav { Stay, Push(Box<dyn Screen>) }
 ```
 
-`Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line, a tick counter and whether the help overlay is open. A screen sets the status line by returning `status` in its `Outcome`, the runtime sets it with `Msg::Status` (a browser that would not open), and the next key press clears it. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped.
+`Model` holds a stack of `Box<dyn Screen>`, the `Context`, a transient status line, a tick counter and whether the help overlay is open. A screen sets the status line by returning `status` in its `Outcome`, the runtime sets it with `Msg::Status` (a browser that would not open), and the next key press clears it. Screens get `&Context` on every call, which is how they learn the region for console URLs and the time zone for timestamps without reading either themselves. `update(&mut Model, Msg) -> Vec<Effect>` handles global keys (quit, back, help), routes everything else to the top screen, and routes AWS responses to the screen whose id matches `origin`. A response for a screen that was popped is dropped, except the result of a write action, which becomes the status line.
 
 The screen stack uses trait objects so that adding a screen touches no shared file. A parent pushes `Box::new(HistoryScreen::new(id, cluster, service))` and nothing else needs to know the new type exists. That property let agents write the screens in parallel without merge conflicts.
 
@@ -171,7 +173,7 @@ Every level uses one pattern: a list of the child resources followed by the acti
 | Events, Metrics, History, Compare, Env, Secrets, Ports, Volumes | scrollable read-only views                                                          | the `show_*` and `display_*` printers          |
 | Logs                                                            | recent events, live tail, filter input                                              | `show_logs_live_tail`                          |
 
-Keys: Ctrl-C quits from anywhere. The app handles `q` to quit, Esc or `b` to go back and `?` for help, unless the top screen reports `wants_text_input()`. The `Menu` widget handles arrows or `j`/`k` to move, Enter to select and `/` to filter. `ListPage` handles `r` to reload.
+Keys: Ctrl-C quits from anywhere. The app handles `q` to quit, Esc or `b` to go back and `?` for help, unless the top screen reports `wants_text_input()`. A screen never pops itself. The runtime turns on bracketed paste, so pasted text arrives as one `Msg::Paste`. `update` types it into a focused text input without its control characters and drops it everywhere else, a confirm dialog included. A character key held with Control or Alt is dropped unless a text input has focus, so a chord never acts as its letter. The `Menu` widget handles arrows or `j`/`k` to move, Enter to select and `/` to filter. `ListPage` handles `r` to reload.
 
 ## Domain types
 

@@ -10,6 +10,7 @@ use super::screen::ScreenId;
 )]
 pub(crate) enum Msg {
     Key(KeyEvent),
+    Paste(String),
     Tick,
     Status(String),
     Aws {

@@ -18,6 +18,7 @@ pub(crate) fn update(model: &mut Model, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::Key(key) => on_key(model, key),
+        Msg::Paste(text) => on_paste(model, &text),
         Msg::Aws { origin, response } => on_response(model, origin, response),
     };
     for effect in &effects {
@@ -32,9 +33,39 @@ fn is_ctrl_c(key: KeyEvent) -> bool {
     key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
+// Control and Alt together are AltGr on Windows, which types a plain character.
+fn is_chord(key: KeyEvent) -> bool {
+    let held = key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT);
+    matches!(key.code, KeyCode::Char(_))
+        && (held == KeyModifiers::CONTROL || held == KeyModifiers::ALT)
+}
+
+fn is_typing(model: &Model) -> bool {
+    !model.help
+        && model
+            .screens
+            .last()
+            .is_some_and(|top| top.wants_text_input() && !top.has_dialog())
+}
+
+fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    for character in text.chars().filter(|character| !character.is_control()) {
+        if !is_typing(model) {
+            break;
+        }
+        let key = KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE);
+        effects.extend(on_key(model, key));
+    }
+    effects
+}
+
 fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if is_ctrl_c(key) {
         return vec![Effect::Quit];
+    }
+    if is_chord(key) && !is_typing(model) {
+        return Vec::new();
     }
     model.status = None;
     if model.help {
@@ -69,6 +100,9 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
         .iter()
         .position(|screen| screen.id() == origin)
     else {
+        if let Some(status) = write_result(&response) {
+            model.status = Some(status);
+        }
         return Vec::new();
     };
     if let Response::Clusters(Ok(clusters)) = &response
@@ -84,6 +118,22 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
     };
     let outcome = screen.on_response(response, &model.context);
     apply(model, outcome, is_top)
+}
+
+fn write_result(response: &Response) -> Option<String> {
+    let (result, done, failed) = match response {
+        Response::ForceNewDeployment(result) => (
+            result,
+            "Successfully triggered deployment",
+            "Failed to trigger deployment",
+        ),
+        Response::StopTask(result) => (result, "Task stopped successfully", "Failed to stop task"),
+        _ => return None,
+    };
+    Some(match result {
+        Ok(()) => done.to_owned(),
+        Err(err) => format!("{failed}: {}", err.message),
+    })
 }
 
 fn apply(model: &mut Model, outcome: Outcome, from_top: bool) -> Vec<Effect> {
@@ -104,7 +154,6 @@ fn apply(model: &mut Model, outcome: Outcome, from_top: bool) -> Vec<Effect> {
             effects.extend(screen.on_enter(&model.context));
             model.screens.push(screen);
         }
-        Nav::Pop => pop_top(model, &mut effects),
     }
     effects
 }
@@ -126,6 +175,7 @@ mod tests {
     use std::rc::Rc;
 
     use lazy_ecs_core::arn::Cluster;
+    use lazy_ecs_core::error::{AwsError, AwsErrorKind};
     use lazy_ecs_core::time::TimeZone;
     use ratatui::Frame;
     use ratatui::layout::Rect;
@@ -139,6 +189,7 @@ mod tests {
     struct TestScreen {
         id: ScreenId,
         text_input: bool,
+        dialog: bool,
         log: Log,
     }
 
@@ -147,6 +198,16 @@ mod tests {
             Box::new(Self {
                 id: ScreenId::next(),
                 text_input,
+                dialog: false,
+                log: Rc::clone(log),
+            })
+        }
+
+        fn with_dialog(log: &Log) -> Box<dyn Screen> {
+            Box::new(Self {
+                id: ScreenId::next(),
+                text_input: true,
+                dialog: true,
                 log: Rc::clone(log),
             })
         }
@@ -168,6 +229,9 @@ mod tests {
         fn wants_text_input(&self) -> bool {
             self.text_input
         }
+        fn has_dialog(&self) -> bool {
+            self.dialog
+        }
         fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
             vec![Effect::OpenUrl(format!("enter {:?}", self.id))]
         }
@@ -180,10 +244,6 @@ mod tests {
                     nav: Nav::Push(Self::boxed(false, &self.log)),
                     ..Outcome::default()
                 },
-                KeyCode::Char('x') => Outcome {
-                    nav: Nav::Pop,
-                    ..Outcome::default()
-                },
                 _ => Outcome::default(),
             }
         }
@@ -192,7 +252,7 @@ mod tests {
                 .borrow_mut()
                 .push(format!("{:?} response {response:?}", self.id));
             Outcome {
-                nav: Nav::Pop,
+                nav: Nav::Push(Self::boxed(false, &self.log)),
                 effects: vec![Effect::OpenUrl("from response".to_owned())],
                 status: Some("from response".to_owned()),
             }
@@ -295,19 +355,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pop_from_the_screen_stops_its_tail() {
-        let log = Log::default();
-        let mut model = model_with(vec![
-            TestScreen::boxed(false, &log),
-            TestScreen::boxed(false, &log),
-        ]);
-        let top = ids(&model)[1];
-        let effects = update(&mut model, key(KeyCode::Char('x')));
-        assert_eq!(effects, vec![Effect::StopTail { origin: top }]);
-        assert_eq!(model.screens.len(), 1);
-    }
-
-    #[test]
     fn a_push_calls_on_enter_and_collects_its_effects() {
         let log = Log::default();
         let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
@@ -371,13 +418,11 @@ mod tests {
             },
         );
         assert_eq!(
-            effects,
-            vec![
-                Effect::OpenUrl("from response".to_owned()),
-                Effect::StopTail { origin: top }
-            ]
+            effects.first(),
+            Some(&Effect::OpenUrl("from response".to_owned()))
         );
-        assert_eq!(model.screens.len(), 1);
+        assert_eq!(effects.len(), 2);
+        assert_eq!(model.screens.len(), 3);
     }
 
     #[test]
@@ -395,6 +440,151 @@ mod tests {
         assert_eq!(effects, Vec::new());
         assert_eq!(log.borrow().len(), 0);
         assert_eq!(model.screens.len(), 1);
+        assert_eq!(model.status, None);
+    }
+
+    fn chord(code: KeyCode, modifiers: KeyModifiers) -> Msg {
+        Msg::Key(KeyEvent::new(code, modifiers))
+    }
+
+    fn paste(text: &str) -> Msg {
+        Msg::Paste(text.to_owned())
+    }
+
+    #[test]
+    fn a_paste_is_typed_into_a_text_input_without_its_control_characters() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(true, &log)]);
+        assert_eq!(update(&mut model, paste("a\nb\t\u{1b}")), Vec::new());
+        let keys: Vec<String> = log.borrow().clone();
+        assert_eq!(keys.len(), 2, "{keys:?}");
+        assert!(keys.iter().all(|entry| entry.contains("Char")), "{keys:?}");
+    }
+
+    #[test]
+    fn a_paste_outside_a_text_input_reaches_nothing() {
+        let log = Log::default();
+        let mut model = model_with(vec![
+            TestScreen::boxed(false, &log),
+            TestScreen::boxed(false, &log),
+        ]);
+        assert_eq!(update(&mut model, paste("q?bxpsy")), Vec::new());
+        assert_eq!(log.borrow().len(), 0);
+        assert_eq!(model.screens.len(), 2);
+        assert!(!model.help);
+    }
+
+    #[test]
+    fn a_paste_never_reaches_a_dialog() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
+        assert_eq!(update(&mut model, paste("y")), Vec::new());
+        assert_eq!(log.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_paste_while_help_is_open_is_dropped() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(true, &log)]);
+        model.help = true;
+        assert_eq!(update(&mut model, paste("a")), Vec::new());
+        assert_eq!(log.borrow().len(), 0);
+        assert!(model.help);
+    }
+
+    #[test]
+    fn control_and_alt_chords_do_nothing_outside_a_text_input() {
+        for (code, modifiers) in [
+            (KeyCode::Char('q'), KeyModifiers::CONTROL),
+            (KeyCode::Char('b'), KeyModifiers::ALT),
+            (KeyCode::Char('?'), KeyModifiers::CONTROL),
+            (KeyCode::Char('p'), KeyModifiers::CONTROL),
+        ] {
+            let log = Log::default();
+            let mut model = model_with(vec![
+                TestScreen::boxed(false, &log),
+                TestScreen::boxed(false, &log),
+            ]);
+            model.status = Some("kept".to_owned());
+            let effects = update(&mut model, chord(code, modifiers));
+            assert_eq!(effects, Vec::new(), "{code:?} {modifiers:?}");
+            assert_eq!(log.borrow().len(), 0, "{code:?} {modifiers:?}");
+            assert_eq!(model.screens.len(), 2, "{code:?} {modifiers:?}");
+            assert!(!model.help, "{code:?} {modifiers:?}");
+            assert_eq!(model.status.as_deref(), Some("kept"));
+        }
+    }
+
+    #[test]
+    fn a_chord_never_reaches_a_dialog() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
+        let effects = update(&mut model, chord(KeyCode::Char('y'), KeyModifiers::CONTROL));
+        assert_eq!(effects, Vec::new());
+        assert_eq!(log.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_chord_reaches_a_text_input() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(true, &log)]);
+        update(&mut model, chord(KeyCode::Char('a'), KeyModifiers::CONTROL));
+        assert_eq!(log.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_character_typed_with_altgr_is_a_plain_key() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        update(
+            &mut model,
+            chord(
+                KeyCode::Char('/'),
+                KeyModifiers::CONTROL | KeyModifiers::ALT,
+            ),
+        );
+        assert_eq!(log.borrow().len(), 1);
+    }
+
+    #[test]
+    fn shift_and_unmodified_keys_still_work() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        update(&mut model, chord(KeyCode::Char('Y'), KeyModifiers::SHIFT));
+        update(&mut model, chord(KeyCode::Enter, KeyModifiers::CONTROL));
+        assert_eq!(log.borrow().len(), 2);
+    }
+
+    fn denied(operation: &str) -> AwsError {
+        AwsError::new(operation, AwsErrorKind::AccessDenied, "AccessDenied: no")
+    }
+
+    #[test]
+    fn the_result_of_a_write_is_shown_after_its_screen_was_left() {
+        let cases = [
+            (
+                Response::StopTask(Err(denied("StopTask"))),
+                "Failed to stop task: AccessDenied: no",
+            ),
+            (
+                Response::ForceNewDeployment(Err(denied("UpdateService"))),
+                "Failed to trigger deployment: AccessDenied: no",
+            ),
+            (Response::StopTask(Ok(())), "Task stopped successfully"),
+            (
+                Response::ForceNewDeployment(Ok(())),
+                "Successfully triggered deployment",
+            ),
+        ];
+        for (response, expected) in cases {
+            let log = Log::default();
+            let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+            let origin = ScreenId::next();
+            let effects = update(&mut model, Msg::Aws { origin, response });
+            assert_eq!(effects, Vec::new());
+            assert_eq!(model.status.as_deref(), Some(expected));
+            assert_eq!(log.borrow().len(), 0);
+        }
     }
 
     #[test]
@@ -482,7 +672,10 @@ mod tests {
     #[test]
     fn an_open_url_effect_sets_the_opening_status() {
         let log = Log::default();
-        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        let mut model = model_with(vec![
+            TestScreen::boxed(false, &log),
+            TestScreen::boxed(false, &log),
+        ]);
         let origin = ids(&model)[0];
         update(
             &mut model,

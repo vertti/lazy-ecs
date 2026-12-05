@@ -124,6 +124,22 @@ impl ServiceScreen {
         }
     }
 
+    fn deployed(&mut self, result: Result<(), lazy_ecs_core::error::AwsError>) -> Outcome {
+        let service = &self.service;
+        let reload = result.is_ok() && !self.page.is_busy();
+        let mut outcome = Outcome::status(match result {
+            Ok(()) => format!("Successfully triggered deployment for '{service}'"),
+            Err(err) => format!(
+                "Failed to trigger deployment for '{service}': {}",
+                err.message
+            ),
+        });
+        if reload {
+            outcome.effects = self.request();
+        }
+        outcome
+    }
+
     fn answer(&mut self, answer: Answer) -> Outcome {
         self.confirm = None;
         match answer {
@@ -191,6 +207,10 @@ impl Screen for ServiceScreen {
         self.confirm.is_some() || self.page.wants_text_input()
     }
 
+    fn has_dialog(&self) -> bool {
+        self.confirm.is_some()
+    }
+
     fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
         self.request()
     }
@@ -222,16 +242,7 @@ impl Screen for ServiceScreen {
                 );
                 self.settle(ctx);
             }
-            Response::ForceNewDeployment(result) => {
-                let service = &self.service;
-                return Outcome::status(match result {
-                    Ok(()) => format!("Successfully triggered deployment for '{service}'"),
-                    Err(err) => format!(
-                        "Failed to trigger deployment for '{service}': {}",
-                        err.message
-                    ),
-                });
-            }
+            Response::ForceNewDeployment(result) => return self.deployed(result),
             _ => {}
         }
         Outcome::default()
@@ -350,7 +361,7 @@ mod tests {
     fn pushed_title(outcome: Outcome) -> Option<String> {
         match outcome.nav {
             Nav::Push(screen) => Some(screen.title()),
-            _ => None,
+            Nav::Stay => None,
         }
     }
 
@@ -648,6 +659,43 @@ mod tests {
             Some("Failed to trigger deployment for 'web-api': AccessDeniedException: denied")
         );
         assert!(matches!(err.nav, Nav::Stay));
+    }
+
+    #[test]
+    fn the_confirm_is_a_dialog_and_the_filter_is_not() {
+        let mut screen = loaded(tasks());
+        assert!(!screen.has_dialog());
+        press(&mut screen, KeyCode::Char('/'));
+        assert!(screen.wants_text_input());
+        assert!(!screen.has_dialog());
+        assert!(confirming().has_dialog());
+    }
+
+    #[test]
+    fn a_successful_deployment_reloads_the_tasks() {
+        let mut screen = loaded(tasks());
+        let outcome = screen.on_response(Response::ForceNewDeployment(Ok(())), &test_context());
+        assert_eq!(outcome.effects.len(), 2);
+        assert!(screen.is_busy());
+        assert!(outcome.status.is_some());
+    }
+
+    #[test]
+    fn a_failed_deployment_reloads_nothing() {
+        let mut screen = loaded(tasks());
+        let outcome =
+            screen.on_response(Response::ForceNewDeployment(Err(error())), &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(!screen.is_busy());
+    }
+
+    #[test]
+    fn a_deployment_answer_during_a_reload_starts_no_second_load() {
+        let mut screen = loaded(tasks());
+        press(&mut screen, KeyCode::Char('r'));
+        let outcome = screen.on_response(Response::ForceNewDeployment(Ok(())), &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(outcome.status.is_some());
     }
 
     #[test]

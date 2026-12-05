@@ -59,19 +59,22 @@ pub(crate) fn screen(id: ScreenId, cluster: String, service: String) -> TextScre
 
 `on_key` and `on_response` return an `Outcome`. Build it with the constructors.
 
-| To                                                | Write                                                                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Stay                                              | `Outcome::default()`                                                                  |
-| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))`                          |
-| Ask for I/O                                       | `Outcome::effects(vec![...])`                                                         |
-| Show one line above the footer until the next key | `Outcome::status(text)`                                                               |
-| Go back                                           | `Outcome { nav: Nav::Pop, ..Outcome::default() }`, with `use crate::app::screen::Nav` |
+| To                                                | Write                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Stay                                              | `Outcome::default()`                                         |
+| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))` |
+| Ask for I/O                                       | `Outcome::effects(vec![...])`                                |
+| Show one line above the footer until the next key | `Outcome::status(text)`                                      |
 
 `Effect::OpenUrl` sets the status line itself ("Opening <url>"), and a failure to open the browser replaces it. Do not add a status for it.
 
 ## Keys
 
 Ctrl-C always quits. The app handles `q`, `?`, Esc and `b` before the screen sees them, unless `wants_text_input()` returns true. Then every key except Ctrl-C reaches the screen. Return true while a filter or a confirm dialog is open, and only then. `ListPage::wants_text_input()` covers the filter.
+
+A screen with a confirm dialog also returns true from `has_dialog()` while the dialog is open. The app types pasted text only into a text input, and it drops Control and Alt chords unless a text input has focus. `has_dialog()` is what keeps a paste or a chord from answering the dialog.
+
+A screen does not pop itself. Going back is the app's Esc and `b`.
 
 `Menu` handles arrows, `j`, `k`, Home, End, PageUp, PageDown, Enter and `/`. `ListPage` handles `r`. Do not handle these again.
 

@@ -143,10 +143,15 @@ impl TaskScreen {
 
     fn stop_outcome(&mut self, result: Result<(), lazy_ecs_core::error::AwsError>) -> Outcome {
         self.stopping = false;
-        Outcome::status(match result {
+        let reload = result.is_ok() && !self.load.is_loading();
+        let mut outcome = Outcome::status(match result {
             Ok(()) => "Task stopped successfully".to_owned(),
             Err(err) => format!("Failed to stop task: {}", err.message),
-        })
+        });
+        if reload {
+            outcome.effects = self.request();
+        }
+        outcome
     }
 
     fn on_confirm_key(&mut self, key: KeyEvent) -> Outcome {
@@ -352,6 +357,10 @@ impl Screen for TaskScreen {
 
     fn wants_text_input(&self) -> bool {
         self.confirm.is_some() || self.menu.is_filtering()
+    }
+
+    fn has_dialog(&self) -> bool {
+        self.confirm.is_some()
     }
 
     fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
@@ -914,11 +923,46 @@ mod tests {
     }
 
     #[test]
-    fn stop_works_again_after_the_response() {
+    fn stop_works_again_after_a_failed_stop() {
         let (mut screen, _) = confirm_then(KeyCode::Char('y'));
-        screen.on_response(Response::StopTask(Ok(())), &test_context());
+        let failed = Response::StopTask(Err(aws_error("AccessDenied: no")));
+        let outcome = screen.on_response(failed, &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(!screen.is_busy());
         press(&mut screen, KeyCode::Char('s'));
+        assert!(screen.has_dialog());
+    }
+
+    #[test]
+    fn a_successful_stop_reloads_the_task() {
+        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let outcome = screen.on_response(Response::StopTask(Ok(())), &test_context());
+        assert_eq!(outcome.status.as_deref(), Some("Task stopped successfully"));
+        assert_eq!(outcome.effects.len(), 2);
+        assert_eq!(screen.load, Load::Loading);
+    }
+
+    #[test]
+    fn a_stop_answer_during_a_reload_starts_no_second_load() {
+        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        assert_eq!(press(&mut screen, KeyCode::Char('r')).effects.len(), 2);
+        let outcome = screen.on_response(Response::StopTask(Ok(())), &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert_eq!(outcome.status.as_deref(), Some("Task stopped successfully"));
+    }
+
+    #[test]
+    fn the_confirm_is_a_dialog_and_the_filter_is_not() {
+        let mut screen = loaded();
+        assert!(!screen.has_dialog());
+        press(&mut screen, KeyCode::Char('/'));
         assert!(screen.wants_text_input());
+        assert!(!screen.has_dialog());
+        press(&mut screen, KeyCode::Esc);
+        press(&mut screen, KeyCode::Char('s'));
+        assert!(screen.has_dialog());
+        press(&mut screen, KeyCode::Char('n'));
+        assert!(!screen.has_dialog());
     }
 
     #[test]
@@ -996,7 +1040,7 @@ mod tests {
         let (mut screen, _) = confirm_then(KeyCode::Char('y'));
         let ok = screen.on_response(Response::StopTask(Ok(())), &test_context());
         assert_eq!(ok.status.as_deref(), Some("Task stopped successfully"));
-        assert!(!screen.is_busy());
+        assert!(!screen.stopping);
 
         let (mut screen, _) = confirm_then(KeyCode::Char('y'));
         let err = screen.on_response(
@@ -1007,6 +1051,7 @@ mod tests {
             err.status.as_deref(),
             Some("Failed to stop task: Access denied")
         );
+        assert!(!screen.is_busy());
     }
 
     #[test]
