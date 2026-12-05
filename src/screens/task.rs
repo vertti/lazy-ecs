@@ -924,11 +924,10 @@ mod tests {
 
     #[test]
     fn a_second_stop_is_ignored_while_the_first_is_pending() {
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         assert!(screen.is_busy());
         assert_eq!(press(&mut screen, KeyCode::Char('s')).effects, Vec::new());
         assert!(!screen.wants_text_input());
-        assert_eq!(press(&mut screen, KeyCode::Char('y')).effects, Vec::new());
         let rows = screen.menu.item_count();
         for _ in 0..rows.saturating_add(4) {
             press(&mut screen, KeyCode::Down);
@@ -940,7 +939,7 @@ mod tests {
 
     #[test]
     fn stop_works_again_after_a_failed_stop() {
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         let failed = stopped(Err(aws_error("AccessDenied: no")));
         let outcome = screen.on_response(failed, &test_context());
         assert_eq!(outcome.effects, Vec::new());
@@ -951,7 +950,7 @@ mod tests {
 
     #[test]
     fn a_successful_stop_reloads_the_task() {
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         let outcome = screen.on_response(stopped(Ok(())), &test_context());
         assert_eq!(
             outcome.status.as_deref(),
@@ -964,7 +963,7 @@ mod tests {
     #[test]
     fn a_stop_answer_during_a_reload_reloads_once_that_load_settles() {
         let ctx = test_context();
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         assert_eq!(press(&mut screen, KeyCode::Char('r')).effects.len(), 2);
         let pair = || Response::TaskWithDefinition(Ok(Some((task(), two_containers()))));
         let desired = || Response::Service(Ok(Some(service(DEFINITION_ARN))));
@@ -981,7 +980,7 @@ mod tests {
 
     #[test]
     fn a_focused_filter_takes_no_text_while_the_task_reloads() {
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         press(&mut screen, KeyCode::Char('/'));
         assert!(screen.wants_text_input());
         screen.on_response(stopped(Ok(())), &test_context());
@@ -1004,7 +1003,7 @@ mod tests {
 
     #[test]
     fn other_actions_work_while_a_stop_is_pending() {
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         assert!(pushes(&press(&mut screen, KeyCode::Char('h'))));
     }
 
@@ -1017,17 +1016,45 @@ mod tests {
         assert!(!screen.is_busy());
     }
 
-    fn confirm_then(code: KeyCode) -> (TaskScreen, Outcome) {
+    fn stop_dialog() -> TaskScreen {
         let mut screen = loaded();
         press(&mut screen, KeyCode::Char('s'));
         render(&mut screen, 80, 24);
+        screen
+    }
+
+    fn confirm_then(code: KeyCode) -> (TaskScreen, Outcome) {
+        let mut screen = stop_dialog();
         let outcome = press(&mut screen, code);
         (screen, outcome)
     }
 
+    fn stop_confirmed() -> (TaskScreen, Outcome) {
+        let mut screen = stop_dialog();
+        press(&mut screen, KeyCode::Left);
+        let outcome = press(&mut screen, KeyCode::Enter);
+        (screen, outcome)
+    }
+
     #[test]
-    fn y_sends_stop_task_with_the_reason() {
-        let (screen, outcome) = confirm_then(KeyCode::Char('y'));
+    fn text_arriving_as_key_presses_never_stops_the_task() {
+        let mut screen = stop_dialog();
+        for code in [
+            KeyCode::Char('y'),
+            KeyCode::Tab,
+            KeyCode::Char('l'),
+            KeyCode::Char('h'),
+            KeyCode::Enter,
+        ] {
+            assert_eq!(press(&mut screen, code).effects, Vec::new(), "{code:?}");
+        }
+        assert!(!screen.wants_text_input());
+        assert!(!screen.is_busy());
+    }
+
+    #[test]
+    fn choosing_yes_sends_stop_task_with_the_reason() {
+        let (screen, outcome) = stop_confirmed();
         assert_eq!(
             outcome.effects,
             vec![Effect::Aws {
@@ -1054,11 +1081,12 @@ mod tests {
     }
 
     #[test]
-    fn y_does_nothing_while_the_dialog_does_not_fit() {
+    fn yes_is_refused_while_the_dialog_does_not_fit() {
         let mut screen = loaded();
         press(&mut screen, KeyCode::Char('s'));
         render(&mut screen, 20, 5);
-        let outcome = press(&mut screen, KeyCode::Char('y'));
+        press(&mut screen, KeyCode::Left);
+        let outcome = press(&mut screen, KeyCode::Enter);
         assert_eq!(outcome.effects, Vec::new());
         assert!(screen.wants_text_input());
     }
@@ -1074,7 +1102,7 @@ mod tests {
 
     #[test]
     fn the_stop_result_is_reported_in_the_status_line() {
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         let ok = screen.on_response(stopped(Ok(())), &test_context());
         assert_eq!(
             ok.status.as_deref(),
@@ -1082,7 +1110,7 @@ mod tests {
         );
         assert!(!screen.stopping);
 
-        let (mut screen, _) = confirm_then(KeyCode::Char('y'));
+        let (mut screen, _) = stop_confirmed();
         let err = screen.on_response(stopped(Err(aws_error("Access denied"))), &test_context());
         assert_eq!(
             err.status.as_deref(),

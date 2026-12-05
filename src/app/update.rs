@@ -631,6 +631,7 @@ mod tests {
             ),
             (KeyCode::Enter, KeyModifiers::ALT),
             (KeyCode::Tab, KeyModifiers::CONTROL),
+            (KeyCode::Left, KeyModifiers::ALT),
         ] {
             let log = Log::default();
             let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
