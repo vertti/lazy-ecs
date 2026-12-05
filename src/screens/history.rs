@@ -796,6 +796,9 @@ mod tests {
         let mut screen = loaded(Vec::new());
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
         insta::assert_snapshot!("empty_40x5", render(&mut screen, 40, 5));
+        let tiny = render(&mut screen, 20, 5);
+        assert!(tiny.contains("No task history"), "{tiny}");
+        assert!(!tiny.contains('>'), "{tiny}");
     }
 
     fn column_of(shown: &str, word: &str) -> Option<usize> {

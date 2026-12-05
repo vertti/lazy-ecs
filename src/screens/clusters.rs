@@ -296,6 +296,9 @@ mod tests {
         let mut screen = loaded(&[]);
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
         insta::assert_snapshot!("empty_24x5", render(&mut screen, 24, 5));
+        let tiny = render(&mut screen, 20, 5);
+        assert!(tiny.contains("No ECS clusters"), "{tiny}");
+        assert!(!tiny.contains('>'), "{tiny}");
     }
 
     #[test]

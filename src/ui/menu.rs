@@ -202,12 +202,25 @@ impl<V: Clone + PartialEq> Menu<V> {
         Line::styled(format!("  {} ({count})", self.heading), theme::HEADER)
     }
 
+    fn filter_line(&self) -> Line<'static> {
+        if self.filtering {
+            return self.filter.line("/ ");
+        }
+        Line::from(vec![
+            Span::styled("/ ", theme::KEY_HINT),
+            Span::raw(self.filter.text().to_owned()),
+        ])
+    }
+
     pub(crate) fn draw(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let item_count = self.visible_items().len();
         let notice = self.notice().map(|text| format!("  {text}"));
         let show_filter = self.filtering || !self.filter.is_empty();
-        let [filter_height, notice_height, heading_height] =
-            fit_fixed_rows_by_priority(area.height, [show_filter, notice.is_some(), true]);
+        let selectable = item_count > 0 || !self.actions.is_empty();
+        let [filter_height, notice_height, heading_height] = fit_fixed_rows_by_priority(
+            area.height.saturating_sub(u16::from(selectable)),
+            [show_filter, notice.is_some(), true],
+        );
         let [filter_area, heading_area, notice_area, list_area] = Layout::vertical([
             Constraint::Length(filter_height),
             Constraint::Length(heading_height),
@@ -218,16 +231,7 @@ impl<V: Clone + PartialEq> Menu<V> {
         self.page = usize::from(list_area.height).max(1);
 
         if show_filter {
-            let cursor_line = self.filter.line("/ ");
-            let line = if self.filtering {
-                cursor_line
-            } else {
-                Line::from(vec![
-                    Span::styled("/ ", theme::KEY_HINT),
-                    Span::raw(self.filter.text().to_owned()),
-                ])
-            };
-            frame.render_widget(Paragraph::new(line), filter_area);
+            frame.render_widget(Paragraph::new(self.filter_line()), filter_area);
         }
         frame.render_widget(Paragraph::new(self.heading_line(item_count)), heading_area);
         if let Some(text) = notice {
@@ -260,14 +264,14 @@ impl<V: Clone + PartialEq> Menu<V> {
             .highlight_symbol("> ");
         let mut state = ListState::default()
             .with_offset(self.offset)
-            .with_selected((item_count > 0 || !self.actions.is_empty()).then_some(row));
+            .with_selected(selectable.then_some(row));
         frame.render_stateful_widget(list, list_area, &mut state);
         self.offset = state.offset();
     }
 }
 
-fn fit_fixed_rows_by_priority(height: u16, wanted: [bool; 3]) -> [u16; 3] {
-    let mut left = height.saturating_sub(1);
+fn fit_fixed_rows_by_priority(room: u16, wanted: [bool; 3]) -> [u16; 3] {
+    let mut left = room;
     wanted.map(|wants| {
         let taken = u16::from(wants).min(left);
         left = left.saturating_sub(taken);
@@ -641,6 +645,18 @@ mod tests {
             selected_line(&shown).map(str::trim_end),
             Some("> [o] Open in AWS console")
         );
+    }
+
+    #[test]
+    fn a_menu_with_nothing_to_select_gives_its_rows_to_the_notice() {
+        let mut filtered: Menu<String> = Menu::new(Heading::Counted("Things"), "none", Vec::new());
+        filtered.set_items(vec![item("alpha")]);
+        press(&mut filtered, KeyCode::Char('/'));
+        type_text(&mut filtered, "zzz");
+        let shown = render(&mut filtered, 40, 2);
+        assert_eq!(lines(&shown), ["/ zzz", "  No matches"]);
+        let mut empty: Menu<String> = Menu::new(Heading::Counted("Things"), "none", Vec::new());
+        assert_eq!(lines(&render(&mut empty, 40, 1)), ["  none"]);
     }
 
     #[test]
