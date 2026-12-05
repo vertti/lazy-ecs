@@ -258,6 +258,24 @@ mod tests {
     }
 
     #[test]
+    fn enter_after_text_answers_with_the_button_selected_before_the_text() {
+        for (selected, answer) in [(false, Answer::No), (true, Answer::Yes)] {
+            let mut dialog = confirm();
+            if selected {
+                dialog.on_key(key(KeyCode::Left));
+            }
+            for code in [KeyCode::Char('y'), KeyCode::Char('x'), KeyCode::Tab] {
+                assert_eq!(dialog.on_key(key(code)), None, "{selected} {code:?}");
+            }
+            assert_eq!(
+                dialog.on_key(key(KeyCode::Enter)),
+                Some(answer),
+                "{selected}"
+            );
+        }
+    }
+
+    #[test]
     fn the_dialog_says_how_to_answer() {
         let rendered = render(80, 24);
         assert!(rendered.contains("[ Yes ]  [ No ]"), "{rendered}");

@@ -182,7 +182,7 @@ Reload:
 
 While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
 
-Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. Such a paste can open a confirmation dialog, but printable text cannot answer yes, because yes needs an arrow key. Only a paste that carries the escape sequence of an arrow key could. A key held with `Ctrl` or `Alt` does nothing outside a text field, except that `Ctrl-C` quits and any key closes the help.
+Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. Such a paste can open a confirmation dialog, but its text cannot move the dialog from No to Yes, because that takes an arrow key. Two cases are left. A paste that carries the escape sequence of an arrow key and then a line break confirms. So does a paste with a line break after you moved to Yes yourself. A key held with `Ctrl` or `Alt` does nothing outside a text field, except that `Ctrl-C` quits and any key closes the help.
 
 Action keys, shown in brackets in the lists:
 
