@@ -2,8 +2,8 @@
 source: src/screens/service.rs
 expression: "render(&mut screen, 20, 5)"
 ---
-No tasks found for s
+  Tasks (0)
+  No tasks found for
+
+  Actions
 > [e] Show service e
-  [m] Show metrics
-  [o] Open in AWS co
-  [f] Force new depl

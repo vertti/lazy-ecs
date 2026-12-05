@@ -10,5 +10,4 @@ Stopped task history fetch is capped at 50 tasks.
   ✗ STOPPED        scheduler-ta v5       01/15 10:00 Task stopped by service sch
   ✗ STOPPED        undated-task v5       Unknown     Task manually stopped by us
 
-
 Summary: 1 running, 3 stopped/failed

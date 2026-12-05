@@ -2,4 +2,5 @@
 source: src/screens/compare.rs
 expression: "render(&mut empty, 20, 5)"
 ---
+Revisions (0)
 Not enough revisions

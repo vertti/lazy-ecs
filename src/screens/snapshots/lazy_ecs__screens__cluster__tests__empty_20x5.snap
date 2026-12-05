@@ -2,5 +2,8 @@
 source: src/screens/cluster.rs
 expression: "render(&mut screen, 20, 5)"
 ---
-No services found in
+  Services (0)
+  No services found
+
+  Actions
 > [o] Open in AWS co

@@ -2,5 +2,6 @@
 source: src/screens/compare.rs
 expression: "render(&mut loaded(&[4, 3]), 20, 5)"
 ---
+  Revisions (2)
 > Revision 4
   Revision 3

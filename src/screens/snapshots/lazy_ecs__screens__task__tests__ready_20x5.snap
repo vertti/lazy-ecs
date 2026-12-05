@@ -2,8 +2,8 @@
 source: src/screens/task.rs
 expression: "render(&mut screen, 20, 5)"
 ---
+  Inspect containers
 > Show logs (tail) f
   Show environment v
   Show secrets for '
   Show port mappings
-  Show volume mounts

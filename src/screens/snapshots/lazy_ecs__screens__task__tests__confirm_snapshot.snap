@@ -11,18 +11,18 @@ Started: 2024-03-10 12:35:00 +00:00
 Containers (2):
 app  CPU 2┌ Confirm ─────────────────────────────────────────────────┐
 sidecar  C│Stop task                                                 │:1.2.3
-> Show log│Target:  abc123de in service web                          │
-  Show env│Account: 123456789012                                     │
-  Show sec│Region:  eu-west-1                                        │
-  Show por│                                                          │
-  Show vol│ECS will start a replacement task to maintain the         │
-  Show log│service's desired count.                                  │
-  Show env│                                                          │
-  Show sec│[ Yes (y) ]  [ No (n) ]                                   │
-  Show por└──────────────────────────────────────────────────────────┘
+  Inspect │Target:  abc123de in service web                          │
+> Show log│Account: 123456789012                                     │
+  Show env│Region:  eu-west-1                                        │
+  Show sec│                                                          │
+  Show por│ECS will start a replacement task to maintain the         │
+  Show vol│service's desired count.                                  │
+  Show log│                                                          │
+  Show env│[ Yes (y) ]  [ No (n) ]                                   │
+  Show sec└──────────────────────────────────────────────────────────┘
+  Show port mappings for 'sidecar'
   Show volume mounts for 'sidecar'
+
+  Actions
   [d] Show task details
   [h] Show task history and failures
-  [c] Compare task definitions
-  [o] Open in AWS console
-  [s] Stop task

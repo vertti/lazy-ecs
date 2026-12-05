@@ -7,7 +7,7 @@ use super::cluster::ClusterScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Item, Menu};
+use crate::ui::menu::{Heading, Item, Menu};
 
 pub(crate) struct ClustersScreen {
     id: ScreenId,
@@ -16,7 +16,11 @@ pub(crate) struct ClustersScreen {
 
 impl ClustersScreen {
     pub(crate) fn new(id: ScreenId) -> Self {
-        let menu = Menu::new("No ECS clusters found", Vec::new());
+        let menu = Menu::new(
+            Heading::Counted("Clusters"),
+            "No ECS clusters found",
+            Vec::new(),
+        );
         Self {
             id,
             page: ListPage::new(menu),

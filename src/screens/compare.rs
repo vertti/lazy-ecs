@@ -14,7 +14,7 @@ use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Item, Menu};
+use crate::ui::menu::{Heading, Item, Menu};
 use crate::ui::theme::{self, Tone};
 
 const REVISION_LIMIT: usize = 10;
@@ -31,7 +31,11 @@ impl CompareScreen {
         Self {
             id,
             current,
-            page: ListPage::new(Menu::new(NOT_ENOUGH, Vec::new())),
+            page: ListPage::new(Menu::new(
+                Heading::Counted("Revisions"),
+                NOT_ENOUGH,
+                Vec::new(),
+            )),
         }
     }
 

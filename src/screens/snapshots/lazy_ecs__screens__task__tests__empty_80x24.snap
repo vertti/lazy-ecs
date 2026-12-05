@@ -8,7 +8,10 @@ Status: RUNNING
 Version: ✗ Outdated version
 Created: 2024-03-10 12:34:56 +00:00
 Started: 2024-03-10 12:35:00 +00:00
-No containers found
+  Inspect containers
+  No containers found
+
+  Actions
 > [d] Show task details
   [h] Show task history and failures
   [c] Compare task definitions

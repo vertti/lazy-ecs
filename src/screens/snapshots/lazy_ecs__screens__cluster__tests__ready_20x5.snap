@@ -2,8 +2,8 @@
 source: src/screens/cluster.rs
 expression: "render(&mut screen, 20, 5)"
 ---
+  Services (4)
 > ✓ web-api (3/3)
   ▲ worker (1/2)
   ✗ cron (5/3)
   ● batch (2/2)
-  [o] Open in AWS co

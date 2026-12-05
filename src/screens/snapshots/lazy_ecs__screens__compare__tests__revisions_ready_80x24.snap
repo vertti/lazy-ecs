@@ -2,6 +2,7 @@
 source: src/screens/compare.rs
 expression: "render(&mut ready, 80, 24)"
 ---
+  Revisions (3)
 > Revision 5 (current)
   Revision 4
   Revision 3

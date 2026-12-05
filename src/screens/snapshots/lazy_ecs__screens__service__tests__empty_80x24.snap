@@ -2,7 +2,10 @@
 source: src/screens/service.rs
 expression: "render(&mut screen, 80, 24)"
 ---
-No tasks found for service 'web-api' in cluster 'production'
+  Tasks (0)
+  No tasks found for service 'web-api' in cluster 'production'
+
+  Actions
 > [e] Show service events
   [m] Show metrics
   [o] Open in AWS console

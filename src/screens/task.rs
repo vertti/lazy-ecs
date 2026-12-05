@@ -17,7 +17,7 @@ use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, Scre
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
 use crate::ui::load::{Load, draw_pending};
-use crate::ui::menu::{Action, Item, Menu};
+use crate::ui::menu::{Action, Heading, Item, Menu};
 use crate::ui::theme::{self, Tone};
 
 const MIN_MENU_ROWS: u16 = 5;
@@ -78,7 +78,11 @@ impl TaskScreen {
             load: Load::Loading,
             task: None,
             desired: None,
-            menu: Menu::new("No containers found", actions),
+            menu: Menu::new(
+                Heading::Plain("Inspect containers"),
+                "No containers found",
+                actions,
+            ),
             confirm: None,
             stopping: false,
         }

@@ -20,8 +20,16 @@ pub(crate) struct Action<V> {
     pub(crate) value: V,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Heading<'a> {
+    Counted(&'a str),
+    Plain(&'a str),
+}
+
 #[derive(Debug)]
 pub(crate) struct Menu<V> {
+    heading: String,
+    counted: bool,
     empty_text: String,
     items: Vec<Item<V>>,
     actions: Vec<Action<V>>,
@@ -33,8 +41,12 @@ pub(crate) struct Menu<V> {
 }
 
 impl<V: Clone + PartialEq> Menu<V> {
-    pub(crate) fn new(empty_text: &str, actions: Vec<Action<V>>) -> Self {
+    pub(crate) fn new(heading: Heading<'_>, empty_text: &str, actions: Vec<Action<V>>) -> Self {
         Self {
+            heading: match heading {
+                Heading::Counted(text) | Heading::Plain(text) => text.to_owned(),
+            },
+            counted: matches!(heading, Heading::Counted(_)),
             empty_text: empty_text.to_owned(),
             items: Vec::new(),
             actions,
@@ -177,14 +189,23 @@ impl<V: Clone + PartialEq> Menu<V> {
         }
     }
 
+    fn heading_line(&self, visible: usize) -> Line<'static> {
+        if !self.counted {
+            return Line::styled(self.heading.clone(), theme::HEADER);
+        }
+        let total = self.items.len();
+        let count = if visible == total {
+            total.to_string()
+        } else {
+            format!("{visible} of {total}")
+        };
+        Line::styled(format!("{} ({count})", self.heading), theme::HEADER)
+    }
+
     pub(crate) fn draw(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let show_filter = self.filtering || !self.filter.is_empty();
-        let notice = self
-            .notice()
-            .map(|text| Line::styled(text.to_owned(), theme::DIM));
-        let [filter_area, notice_area, list_area] = Layout::vertical([
+        let [filter_area, list_area] = Layout::vertical([
             Constraint::Length(u16::from(show_filter)),
-            Constraint::Length(u16::from(notice.is_some())),
             Constraint::Min(0),
         ])
         .areas(area);
@@ -202,27 +223,37 @@ impl<V: Clone + PartialEq> Menu<V> {
             };
             frame.render_widget(Paragraph::new(line), filter_area);
         }
-        if let Some(notice) = notice {
-            frame.render_widget(Paragraph::new(notice), notice_area);
-        }
 
-        let mut rows: Vec<ListItem<'static>> = self
-            .visible_items()
-            .iter()
-            .map(|item| ListItem::new(item.label.clone()))
-            .collect();
+        let visible = self.visible_items();
+        let item_count = visible.len();
+        let mut rows = vec![ListItem::new(self.heading_line(item_count))];
+        rows.extend(
+            self.notice()
+                .map(|text| ListItem::new(Line::styled(text.to_owned(), theme::DIM))),
+        );
+        let before_items = rows.len();
+        rows.extend(visible.iter().map(|item| ListItem::new(item.label.clone())));
+        let section_gap = if self.actions.is_empty() { 0 } else { 2 };
+        if section_gap > 0 {
+            rows.push(ListItem::new(Line::raw("")));
+            rows.push(ListItem::new(Line::styled("Actions", theme::HEADER)));
+        }
         rows.extend(self.actions.iter().map(|action| {
             ListItem::new(Line::from(vec![
                 Span::styled(format!("[{}]", action.key), theme::KEY_HINT),
                 Span::raw(format!(" {}", action.label)),
             ]))
         }));
+        let mut row = self.selected.saturating_add(before_items);
+        if self.selected >= item_count {
+            row = row.saturating_add(section_gap);
+        }
         let list = List::new(rows)
             .highlight_style(theme::SELECTED)
             .highlight_symbol("> ");
         let mut state = ListState::default()
-            .with_offset(self.offset)
-            .with_selected(Some(self.selected));
+            .with_offset(if self.selected == 0 { 0 } else { self.offset })
+            .with_selected((item_count > 0 || !self.actions.is_empty()).then_some(row));
         frame.render_stateful_widget(list, list_area, &mut state);
         self.offset = state.offset();
     }
@@ -242,6 +273,7 @@ mod tests {
 
     fn menu(names: &[&str]) -> Menu<String> {
         let mut menu = Menu::new(
+            Heading::Counted("Things"),
             "Nothing here",
             vec![Action {
                 key: 'o',
@@ -327,7 +359,7 @@ mod tests {
 
     #[test]
     fn a_menu_without_rows_chooses_nothing() {
-        let mut menu: Menu<String> = Menu::new("none", Vec::new());
+        let mut menu: Menu<String> = Menu::new(Heading::Counted("Things"), "none", Vec::new());
         assert_eq!(press(&mut menu, KeyCode::Enter), None);
         assert_eq!(press(&mut menu, KeyCode::Char('x')), None);
     }
@@ -421,6 +453,7 @@ mod tests {
     #[test]
     fn the_first_load_selects_the_first_item_not_the_action() {
         let mut menu: Menu<String> = Menu::new(
+            Heading::Counted("Things"),
             "none",
             vec![Action {
                 key: 'o',
@@ -493,6 +526,112 @@ mod tests {
         render(&mut menu, 30, 5);
         press(&mut menu, KeyCode::End);
         insta::assert_snapshot!(render(&mut menu, 30, 5));
+    }
+
+    fn lines(text: &str) -> Vec<&str> {
+        text.lines().map(str::trim_end).collect()
+    }
+
+    #[test]
+    fn headings_show_the_noun_the_count_and_the_actions_section() {
+        let shown = render(&mut menu(&["alpha", "beta"]), 40, 8);
+        assert_eq!(
+            lines(&shown)[..6],
+            [
+                "  Things (2)",
+                "> alpha",
+                "  beta",
+                "",
+                "  Actions",
+                "  [o] Open in AWS console"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_filter_shows_the_visible_of_the_total_count() {
+        let mut menu = menu(&["alpha", "beta", "gamma"]);
+        press(&mut menu, KeyCode::Char('/'));
+        type_text(&mut menu, "al");
+        press(&mut menu, KeyCode::Enter);
+        let shown = render(&mut menu, 40, 8);
+        assert!(shown.contains("Things (1 of 3)"), "{shown}");
+    }
+
+    #[test]
+    fn a_menu_without_actions_has_no_actions_heading() {
+        let mut menu: Menu<String> = Menu::new(Heading::Counted("Things"), "none", Vec::new());
+        menu.set_items(vec![item("alpha")]);
+        let shown = render(&mut menu, 40, 6);
+        assert!(!shown.contains("Actions"), "{shown}");
+        assert_eq!(lines(&shown)[..2], ["  Things (1)", "> alpha"]);
+    }
+
+    #[test]
+    fn an_empty_list_shows_its_text_under_the_heading() {
+        let shown = render(&mut menu(&[]), 40, 8);
+        assert_eq!(lines(&shown)[..2], ["  Things (0)", "  Nothing here"]);
+    }
+
+    #[test]
+    fn an_empty_list_without_actions_selects_nothing() {
+        let mut menu: Menu<String> = Menu::new(Heading::Counted("Things"), "none", Vec::new());
+        let shown = render(&mut menu, 40, 4);
+        assert!(!shown.contains('>'), "{shown}");
+    }
+
+    #[test]
+    fn the_selection_skips_the_headings_and_the_blank_row() {
+        let mut menu = menu(&["alpha"]);
+        press(&mut menu, KeyCode::Down);
+        let shown = render(&mut menu, 40, 8);
+        let selected: Vec<&str> = lines(&shown)
+            .into_iter()
+            .filter(|line| line.starts_with('>'))
+            .collect();
+        assert_eq!(selected, ["> [o] Open in AWS console"]);
+    }
+
+    #[test]
+    fn the_selected_row_stays_visible_when_headings_leave_no_room() {
+        let names: Vec<String> = (0..10).map(|n| format!("item-{n}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut menu = menu(&refs);
+        for rows in [1, 2, 3, 5] {
+            for code in [KeyCode::Home, KeyCode::Down, KeyCode::End] {
+                press(&mut menu, code);
+                let shown = render(&mut menu, 20, rows);
+                assert!(
+                    shown.lines().any(|line| line.starts_with('>')),
+                    "{rows} rows:\n{shown}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn home_scrolls_back_to_the_heading() {
+        let names: Vec<String> = (0..30).map(|n| format!("item-{n:02}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut menu = menu(&refs);
+        render(&mut menu, 30, 5);
+        press(&mut menu, KeyCode::End);
+        render(&mut menu, 30, 5);
+        press(&mut menu, KeyCode::Home);
+        let shown = render(&mut menu, 30, 5);
+        assert_eq!(
+            lines(&shown)[..2],
+            ["  Things (30)", "> item-00"],
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_plain_heading_has_no_count() {
+        let mut menu: Menu<String> = Menu::new(Heading::Plain("Pick one"), "none", Vec::new());
+        menu.set_items(vec![item("alpha")]);
+        let shown = render(&mut menu, 30, 3);
+        assert_eq!(lines(&shown)[..2], ["  Pick one", "> alpha"]);
     }
 
     #[test]

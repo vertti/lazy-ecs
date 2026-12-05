@@ -43,16 +43,22 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 - Open in AWS console: from a cluster, service or task, open the matching console page in your browser.
 
 ```text
+  Services (4)
 > ✓ web-api (3/3)
   ▲ worker (1/2)
   ✗ cron (5/3)
   ● batch (2/2)
+
+  Actions
   [o] Open in AWS console
 ```
 
 ```text
+  Tasks (2)
 > ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
   ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+
+  Actions
   [e] Show service events
   [m] Show metrics
   [o] Open in AWS console
@@ -133,8 +139,11 @@ Two actions change anything. Both ask for confirmation, and the dialog names the
 - Stop task: on a task screen, key `s`.
 
 ```text
+  Tasks (2)
 > ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
   ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+
+  Actions
   [e] Show service events
   [m] Show metrics
   [o] Open in AWS console

@@ -9,7 +9,7 @@ use super::service::ServiceScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Action, Item, Menu};
+use crate::ui::menu::{Action, Heading, Item, Menu};
 use crate::ui::theme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,11 @@ impl ClusterScreen {
         Self {
             id,
             cluster,
-            page: ListPage::new(Menu::new(&empty, vec![console])),
+            page: ListPage::new(Menu::new(
+                Heading::Counted("Services"),
+                &empty,
+                vec![console],
+            )),
         }
     }
 
