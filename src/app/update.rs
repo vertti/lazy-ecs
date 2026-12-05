@@ -33,19 +33,17 @@ fn is_ctrl_c(key: KeyEvent) -> bool {
     key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
-// Control and Alt together are AltGr on Windows, which types a plain character.
-fn is_chord(key: KeyEvent) -> bool {
-    let held = key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT);
-    matches!(key.code, KeyCode::Char(_))
-        && (held == KeyModifiers::CONTROL || held == KeyModifiers::ALT)
-}
-
 fn is_typing(model: &Model) -> bool {
     !model.help
         && model
             .screens
             .last()
             .is_some_and(|top| top.wants_text_input() && !top.has_dialog())
+}
+
+fn is_chord(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
 fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
@@ -100,8 +98,11 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
         .iter()
         .position(|screen| screen.id() == origin)
     else {
-        if let Some(status) = write_result(&response) {
-            model.status = Some(status);
+        if let Some(result) = response.write_status() {
+            model.status = Some(match model.status.take() {
+                Some(shown) => format!("{shown}\n{result}"),
+                None => result,
+            });
         }
         return Vec::new();
     };
@@ -118,22 +119,6 @@ fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<E
     };
     let outcome = screen.on_response(response, &model.context);
     apply(model, outcome, is_top)
-}
-
-fn write_result(response: &Response) -> Option<String> {
-    let (result, done, failed) = match response {
-        Response::ForceNewDeployment(result) => (
-            result,
-            "Successfully triggered deployment",
-            "Failed to trigger deployment",
-        ),
-        Response::StopTask(result) => (result, "Task stopped successfully", "Failed to stop task"),
-        _ => return None,
-    };
-    Some(match result {
-        Ok(()) => done.to_owned(),
-        Err(err) => format!("{failed}: {}", err.message),
-    })
 }
 
 fn apply(model: &mut Model, outcome: Outcome, from_top: bool) -> Vec<Effect> {
@@ -458,7 +443,8 @@ mod tests {
         assert_eq!(update(&mut model, paste("a\nb\t\u{1b}")), Vec::new());
         let keys: Vec<String> = log.borrow().clone();
         assert_eq!(keys.len(), 2, "{keys:?}");
-        assert!(keys.iter().all(|entry| entry.contains("Char")), "{keys:?}");
+        assert!(keys[0].ends_with("key Char('a')"), "{keys:?}");
+        assert!(keys[1].ends_with("key Char('b')"), "{keys:?}");
     }
 
     #[test]
@@ -499,6 +485,13 @@ mod tests {
             (KeyCode::Char('b'), KeyModifiers::ALT),
             (KeyCode::Char('?'), KeyModifiers::CONTROL),
             (KeyCode::Char('p'), KeyModifiers::CONTROL),
+            (
+                KeyCode::Char('/'),
+                KeyModifiers::CONTROL | KeyModifiers::ALT,
+            ),
+            (KeyCode::Enter, KeyModifiers::ALT),
+            (KeyCode::Esc, KeyModifiers::ALT),
+            (KeyCode::Tab, KeyModifiers::CONTROL),
         ] {
             let log = Log::default();
             let mut model = model_with(vec![
@@ -517,11 +510,22 @@ mod tests {
 
     #[test]
     fn a_chord_never_reaches_a_dialog() {
-        let log = Log::default();
-        let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
-        let effects = update(&mut model, chord(KeyCode::Char('y'), KeyModifiers::CONTROL));
-        assert_eq!(effects, Vec::new());
-        assert_eq!(log.borrow().len(), 0);
+        for (code, modifiers) in [
+            (KeyCode::Char('y'), KeyModifiers::CONTROL),
+            (KeyCode::Char('y'), KeyModifiers::ALT),
+            (
+                KeyCode::Char('y'),
+                KeyModifiers::CONTROL | KeyModifiers::ALT,
+            ),
+            (KeyCode::Enter, KeyModifiers::ALT),
+            (KeyCode::Tab, KeyModifiers::CONTROL),
+        ] {
+            let log = Log::default();
+            let mut model = model_with(vec![TestScreen::with_dialog(&log)]);
+            let effects = update(&mut model, chord(code, modifiers));
+            assert_eq!(effects, Vec::new(), "{code:?} {modifiers:?}");
+            assert_eq!(log.borrow().len(), 0, "{code:?} {modifiers:?}");
+        }
     }
 
     #[test]
@@ -533,25 +537,11 @@ mod tests {
     }
 
     #[test]
-    fn a_character_typed_with_altgr_is_a_plain_key() {
-        let log = Log::default();
-        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
-        update(
-            &mut model,
-            chord(
-                KeyCode::Char('/'),
-                KeyModifiers::CONTROL | KeyModifiers::ALT,
-            ),
-        );
-        assert_eq!(log.borrow().len(), 1);
-    }
-
-    #[test]
     fn shift_and_unmodified_keys_still_work() {
         let log = Log::default();
         let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
         update(&mut model, chord(KeyCode::Char('Y'), KeyModifiers::SHIFT));
-        update(&mut model, chord(KeyCode::Enter, KeyModifiers::CONTROL));
+        update(&mut model, chord(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(log.borrow().len(), 2);
     }
 
@@ -559,32 +549,55 @@ mod tests {
         AwsError::new(operation, AwsErrorKind::AccessDenied, "AccessDenied: no")
     }
 
+    fn deployment(result: Result<(), AwsError>) -> Response {
+        Response::ForceNewDeployment {
+            cluster: "staging".to_owned(),
+            service: "old-service".to_owned(),
+            result,
+        }
+    }
+
     #[test]
     fn the_result_of_a_write_is_shown_after_its_screen_was_left() {
-        let cases = [
-            (
-                Response::StopTask(Err(denied("StopTask"))),
-                "Failed to stop task: AccessDenied: no",
-            ),
-            (
-                Response::ForceNewDeployment(Err(denied("UpdateService"))),
-                "Failed to trigger deployment: AccessDenied: no",
-            ),
-            (Response::StopTask(Ok(())), "Task stopped successfully"),
-            (
-                Response::ForceNewDeployment(Ok(())),
-                "Successfully triggered deployment",
-            ),
+        let stop = |result| Response::StopTask {
+            task_arn: "arn:aws:ecs:eu-west-1:123456789012:task/staging/abc123def456".to_owned(),
+            result,
+        };
+        let responses = [
+            stop(Err(denied("StopTask"))),
+            stop(Ok(())),
+            deployment(Err(denied("UpdateService"))),
+            deployment(Ok(())),
         ];
-        for (response, expected) in cases {
+        for response in responses {
             let log = Log::default();
             let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
             let origin = ScreenId::next();
+            let expected = response.write_status();
+            assert!(expected.is_some(), "{response:?}");
             let effects = update(&mut model, Msg::Aws { origin, response });
             assert_eq!(effects, Vec::new());
-            assert_eq!(model.status.as_deref(), Some(expected));
+            assert_eq!(model.status, expected);
             assert_eq!(log.borrow().len(), 0);
         }
+    }
+
+    #[test]
+    fn a_late_write_result_is_added_under_a_shown_status() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        model.status = Some("Failed to stop task: AccessDenied: no".to_owned());
+        let origin = ScreenId::next();
+        let response = deployment(Ok(()));
+        update(&mut model, Msg::Aws { origin, response });
+        let status = model.status.unwrap_or_default();
+        let lines: Vec<&str> = status.lines().collect();
+        assert_eq!(lines.len(), 2, "{status}");
+        assert_eq!(lines[0], "Failed to stop task: AccessDenied: no");
+        assert!(
+            lines[1].contains("old-service in cluster staging"),
+            "{status}"
+        );
     }
 
     #[test]
@@ -707,7 +720,10 @@ mod tests {
     fn an_outcome_status_is_copied_to_the_model() {
         let log = Log::default();
         let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
-        let outcome = Outcome::status("from outcome".to_owned());
+        let outcome = Outcome {
+            status: Some("from outcome".to_owned()),
+            ..Outcome::default()
+        };
         apply(&mut model, outcome, true);
         assert_eq!(model.status.as_deref(), Some("from outcome"));
         apply(&mut model, Outcome::default(), true);

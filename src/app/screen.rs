@@ -62,13 +62,6 @@ impl Outcome {
             ..Self::default()
         }
     }
-
-    pub(crate) fn status(text: String) -> Self {
-        Self {
-            status: Some(text),
-            ..Self::default()
-        }
-    }
 }
 
 #[derive(Default)]

@@ -35,7 +35,7 @@ impl<V: Clone + PartialEq> ListPage<V> {
     }
 
     pub(crate) const fn wants_text_input(&self) -> bool {
-        self.menu.is_filtering()
+        matches!(self.load, Load::Ready(())) && self.menu.is_filtering()
     }
 
     pub(crate) fn start_loading(&mut self) {
@@ -56,7 +56,7 @@ impl<V: Clone + PartialEq> ListPage<V> {
         if self.load.is_loading() {
             return None;
         }
-        if key.code == KeyCode::Char('r') && !self.menu.is_filtering() {
+        if key.code == KeyCode::Char('r') && !self.wants_text_input() {
             return Some(PageEvent::Reload);
         }
         match self.load {
@@ -114,6 +114,23 @@ mod tests {
         for code in [KeyCode::Char('r'), KeyCode::Char('o'), KeyCode::Enter] {
             assert_eq!(press(&mut page, code), None, "{code:?}");
         }
+    }
+
+    #[test]
+    fn a_focused_filter_takes_no_text_while_the_menu_is_hidden() {
+        let mut page = ready();
+        press(&mut page, KeyCode::Char('/'));
+        assert!(page.wants_text_input());
+        page.start_loading();
+        assert!(!page.wants_text_input());
+        page.failed("boom".to_owned());
+        assert!(!page.wants_text_input());
+        assert_eq!(
+            press(&mut page, KeyCode::Char('r')),
+            Some(PageEvent::Reload)
+        );
+        page.ready(vec![item("alpha")]);
+        assert!(page.wants_text_input());
     }
 
     #[test]

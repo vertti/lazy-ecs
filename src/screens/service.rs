@@ -31,6 +31,7 @@ pub(crate) struct ServiceScreen {
     tasks: Option<Result<Vec<Task>, String>>,
     desired: Option<Result<Option<String>, String>>,
     confirm: Option<Confirm>,
+    reload_owed: bool,
 }
 
 impl ServiceScreen {
@@ -51,6 +52,7 @@ impl ServiceScreen {
             tasks: None,
             desired: None,
             confirm: None,
+            reload_owed: false,
         }
     }
 
@@ -77,10 +79,13 @@ impl ServiceScreen {
         }
     }
 
-    fn settle(&mut self, ctx: &Context) {
+    fn settle(&mut self, ctx: &Context) -> Outcome {
         let (Some(tasks), Some(desired)) = (&self.tasks, &self.desired) else {
-            return;
+            return Outcome::default();
         };
+        if std::mem::take(&mut self.reload_owed) {
+            return Outcome::effects(self.request());
+        }
         match (tasks, desired) {
             (Ok(tasks), Ok(desired)) => {
                 let items = tasks
@@ -93,6 +98,7 @@ impl ServiceScreen {
             }
             (Err(message), _) | (_, Err(message)) => self.page.failed(message.clone()),
         }
+        Outcome::default()
     }
 
     fn choose(&mut self, choice: Choice, ctx: &Context) -> Outcome {
@@ -124,20 +130,12 @@ impl ServiceScreen {
         }
     }
 
-    fn deployed(&mut self, result: Result<(), lazy_ecs_core::error::AwsError>) -> Outcome {
-        let service = &self.service;
-        let reload = result.is_ok() && !self.page.is_busy();
-        let mut outcome = Outcome::status(match result {
-            Ok(()) => format!("Successfully triggered deployment for '{service}'"),
-            Err(err) => format!(
-                "Failed to trigger deployment for '{service}': {}",
-                err.message
-            ),
-        });
-        if reload {
-            outcome.effects = self.request();
+    fn reload_after_write(&mut self) -> Vec<Effect> {
+        if self.page.is_busy() {
+            self.reload_owed = true;
+            return Vec::new();
         }
-        outcome
+        self.request()
     }
 
     fn answer(&mut self, answer: Answer) -> Outcome {
@@ -229,10 +227,11 @@ impl Screen for ServiceScreen {
     }
 
     fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome {
+        let status = response.write_status();
         match response {
             Response::Tasks(result) => {
                 self.tasks = Some(result.map_err(|err| err.message));
-                self.settle(ctx);
+                self.settle(ctx)
             }
             Response::Service(result) => {
                 self.desired = Some(
@@ -240,12 +239,21 @@ impl Screen for ServiceScreen {
                         .map(|service| service.and_then(|service| service.task_definition_arn))
                         .map_err(|err| err.message),
                 );
-                self.settle(ctx);
+                self.settle(ctx)
             }
-            Response::ForceNewDeployment(result) => return self.deployed(result),
-            _ => {}
+            Response::ForceNewDeployment { result, .. } => {
+                let effects = match result {
+                    Ok(()) => self.reload_after_write(),
+                    Err(_) => Vec::new(),
+                };
+                Outcome {
+                    effects,
+                    status,
+                    ..Outcome::default()
+                }
+            }
+            _ => Outcome::default(),
         }
-        Outcome::default()
     }
 
     fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
@@ -337,6 +345,14 @@ mod tests {
         screen.on_response(Response::Tasks(Ok(tasks)), &test_context());
         screen.on_response(Response::Service(Ok(Some(service()))), &test_context());
         screen
+    }
+
+    fn deployed(result: Result<(), AwsError>) -> Response {
+        Response::ForceNewDeployment {
+            cluster: "production".to_owned(),
+            service: "web-api".to_owned(),
+            result,
+        }
     }
 
     fn error() -> AwsError {
@@ -643,20 +659,23 @@ mod tests {
     #[test]
     fn deployment_responses_become_a_status_line() {
         let mut screen = loaded(tasks());
-        let ok = screen.on_response(Response::ForceNewDeployment(Ok(())), &test_context());
+        let ok = screen.on_response(deployed(Ok(())), &test_context());
         assert_eq!(
             ok.status.as_deref(),
-            Some("Successfully triggered deployment for 'web-api'")
+            Some("Triggered a new deployment of web-api in cluster production")
         );
         let denied = AwsError::new(
             "UpdateService",
             AwsErrorKind::NotFound,
             "AccessDeniedException: denied",
         );
-        let err = screen.on_response(Response::ForceNewDeployment(Err(denied)), &test_context());
+        let err = screen.on_response(deployed(Err(denied)), &test_context());
         assert_eq!(
             err.status.as_deref(),
-            Some("Failed to trigger deployment for 'web-api': AccessDeniedException: denied")
+            Some(
+                "Failed to trigger a deployment of web-api in cluster production: \
+                 AccessDeniedException: denied"
+            )
         );
         assert!(matches!(err.nav, Nav::Stay));
     }
@@ -674,7 +693,7 @@ mod tests {
     #[test]
     fn a_successful_deployment_reloads_the_tasks() {
         let mut screen = loaded(tasks());
-        let outcome = screen.on_response(Response::ForceNewDeployment(Ok(())), &test_context());
+        let outcome = screen.on_response(deployed(Ok(())), &test_context());
         assert_eq!(outcome.effects.len(), 2);
         assert!(screen.is_busy());
         assert!(outcome.status.is_some());
@@ -683,19 +702,28 @@ mod tests {
     #[test]
     fn a_failed_deployment_reloads_nothing() {
         let mut screen = loaded(tasks());
-        let outcome =
-            screen.on_response(Response::ForceNewDeployment(Err(error())), &test_context());
+        let outcome = screen.on_response(deployed(Err(error())), &test_context());
         assert_eq!(outcome.effects, Vec::new());
         assert!(!screen.is_busy());
     }
 
     #[test]
-    fn a_deployment_answer_during_a_reload_starts_no_second_load() {
+    fn a_deployment_answer_during_a_reload_reloads_once_that_load_settles() {
+        let ctx = test_context();
         let mut screen = loaded(tasks());
         press(&mut screen, KeyCode::Char('r'));
-        let outcome = screen.on_response(Response::ForceNewDeployment(Ok(())), &test_context());
+        let outcome = screen.on_response(deployed(Ok(())), &ctx);
         assert_eq!(outcome.effects, Vec::new());
         assert!(outcome.status.is_some());
+        let first = screen.on_response(Response::Tasks(Ok(tasks())), &ctx);
+        assert_eq!(first.effects, Vec::new());
+        let settled = screen.on_response(Response::Service(Ok(Some(service()))), &ctx);
+        assert_eq!(settled.effects.len(), 2);
+        assert!(screen.is_busy());
+        screen.on_response(Response::Tasks(Ok(tasks())), &ctx);
+        let again = screen.on_response(Response::Service(Ok(Some(service()))), &ctx);
+        assert_eq!(again.effects, Vec::new());
+        assert!(!screen.is_busy());
     }
 
     #[test]

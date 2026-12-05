@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::theme;
@@ -86,7 +86,7 @@ fn context_text(model: &Model) -> String {
 
 fn status_paragraph(model: &Model) -> Option<Paragraph<'static>> {
     let text = model.status.clone()?;
-    Some(Paragraph::new(Line::styled(text, theme::STATUS)).wrap(Wrap { trim: false }))
+    Some(Paragraph::new(Text::styled(text, theme::STATUS)).wrap(Wrap { trim: false }))
 }
 
 fn hint_spans(hints: &[Hint]) -> Vec<Span<'static>> {
@@ -237,6 +237,19 @@ mod tests {
         let rendered = render(&mut model, 80, 8);
         assert!(rendered.contains("end-of-message"), "{rendered}");
         assert!(rendered.contains("q quit"), "{rendered}");
+    }
+
+    #[test]
+    fn a_status_of_two_messages_shows_one_per_row() {
+        let mut model = loaded_model();
+        model.status = Some("first message\nsecond message".to_owned());
+        let rendered = render(&mut model, 80, 8);
+        let rows: Vec<&str> = rendered
+            .lines()
+            .filter(|line| line.contains("message"))
+            .map(str::trim)
+            .collect();
+        assert_eq!(rows, ["first message", "second message"], "{rendered}");
     }
 
     #[test]

@@ -267,7 +267,7 @@ mod tests {
     fn a_response_that_is_not_the_answer_is_ignored() {
         let mut screen = cluster_count();
         screen.on_enter(&test_context());
-        screen.on_response(Response::StopTask(Ok(())), &test_context());
+        screen.on_response(Response::LogGroups(Ok(Vec::new())), &test_context());
         assert!(screen.is_busy());
         let mut fixed = fixed();
         fixed.on_response(clusters(1), &test_context());
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn a_response_that_is_not_the_answer_keeps_ready_and_failed_states() {
-        let other = || Response::StopTask(Ok(()));
+        let other = || Response::LogGroups(Ok(Vec::new()));
         let mut ready = TextScreen::loaded_by(
             ScreenId::next(),
             "Lines".to_owned(),
