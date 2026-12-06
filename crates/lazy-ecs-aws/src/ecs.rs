@@ -139,7 +139,7 @@ fn check_failures(operation: &str, failures: &[Failure]) -> Result<(), AwsError>
         count => format!(", and {count} more failed"),
     };
     let message = format!(
-        "{}: {}{detail}{more}",
+        "ECS could not describe {}: {}{detail}{more}",
         present(first.arn()).unwrap_or("unknown resource"),
         present(first.reason()).unwrap_or("no reason given")
     );
@@ -901,7 +901,10 @@ mod tests {
         let err = check_failures("DescribeTasks", &failures).unwrap_err();
         assert_eq!(err.kind, AwsErrorKind::Service);
         assert_eq!(err.operation, "DescribeTasks");
-        assert_eq!(err.message, "arn-1: RESOURCE_NOT_READY");
+        assert_eq!(
+            err.message,
+            "ECS could not describe arn-1: RESOURCE_NOT_READY"
+        );
     }
 
     #[test]
@@ -913,7 +916,10 @@ mod tests {
         )];
         let err = check_failures("DescribeServices", &failures).unwrap_err();
         assert_eq!(err.operation, "DescribeServices");
-        assert_eq!(err.message, "arn-1: RESOURCE_NOT_READY (try later)");
+        assert_eq!(
+            err.message,
+            "ECS could not describe arn-1: RESOURCE_NOT_READY (try later)"
+        );
     }
 
     #[test]
@@ -925,21 +931,27 @@ mod tests {
             failure("arn-4", Some("C"), None),
         ];
         let err = check_failures("DescribeTasks", &failures).unwrap_err();
-        assert_eq!(err.message, "arn-2: A, and 2 more failed");
+        assert_eq!(
+            err.message,
+            "ECS could not describe arn-2: A, and 2 more failed"
+        );
     }
 
     #[test]
     fn a_failure_without_a_reason_is_not_missing() {
         let failures = [failure("arn-1", None, None)];
         let err = check_failures("DescribeTasks", &failures).unwrap_err();
-        assert_eq!(err.message, "arn-1: no reason given");
+        assert_eq!(err.message, "ECS could not describe arn-1: no reason given");
     }
 
     #[test]
     fn empty_failure_fields_read_as_absent() {
         let failures = [failure("", Some(""), Some(""))];
         let err = check_failures("DescribeTasks", &failures).unwrap_err();
-        assert_eq!(err.message, "unknown resource: no reason given");
+        assert_eq!(
+            err.message,
+            "ECS could not describe unknown resource: no reason given"
+        );
     }
 
     fn describe_services_failure_rule(reason: &'static str) -> Rule {
@@ -968,7 +980,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.operation, "DescribeServices");
-        assert_eq!(err.message, "arn-x: OTHER");
+        assert_eq!(err.message, "ECS could not describe arn-x: OTHER");
     }
 
     #[tokio::test]
@@ -1013,7 +1025,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.operation, "DescribeTasks");
-        assert_eq!(err.message, "arn-x: OTHER");
+        assert_eq!(err.message, "ECS could not describe arn-x: OTHER");
     }
 
     #[tokio::test]
