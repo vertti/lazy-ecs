@@ -32,6 +32,9 @@ pub(crate) trait Screen {
     fn wants_text_input(&self) -> bool {
         false
     }
+    fn has_dialog(&self) -> bool {
+        false
+    }
     fn on_enter(&mut self, ctx: &Context) -> Vec<Effect>;
     fn on_key(&mut self, key: KeyEvent, ctx: &Context) -> Outcome;
     fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome;
@@ -59,13 +62,6 @@ impl Outcome {
             ..Self::default()
         }
     }
-
-    pub(crate) fn status(text: String) -> Self {
-        Self {
-            status: Some(text),
-            ..Self::default()
-        }
-    }
 }
 
 #[derive(Default)]
@@ -73,5 +69,4 @@ pub(crate) enum Nav {
     #[default]
     Stay,
     Push(Box<dyn Screen>),
-    Pop,
 }

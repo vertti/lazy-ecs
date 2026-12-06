@@ -1,12 +1,13 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use super::theme;
 use crate::app::{Hint, Model};
 
 const SPINNER: [&str; 4] = ["|", "/", "-", "\\"];
+const MAX_STATUS_ROWS: usize = 3;
 
 pub(crate) const fn hint(key: &'static str, label: &'static str) -> Hint {
     Hint { key, label }
@@ -24,10 +25,13 @@ const HELP_KEYS: [Hint; 6] = [
 ];
 
 pub(crate) fn draw(frame: &mut Frame<'_>, model: &mut Model) {
-    let [header, body, status, footer] = Layout::vertical([
+    let statuses = status_paragraphs(model);
+    let room = frame.area().height.saturating_sub(2);
+    let status_rows = fit_status_rows(wanted_rows(&statuses, frame.area().width), room);
+    let [header, body, status_area, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
-        Constraint::Length(u16::from(model.status.is_some())),
+        Constraint::Length(status_rows.iter().sum()),
         Constraint::Length(1),
     ])
     .areas(frame.area());
@@ -35,7 +39,13 @@ pub(crate) fn draw(frame: &mut Frame<'_>, model: &mut Model) {
     if let Some(screen) = model.screens.last_mut() {
         screen.draw(frame, body, &model.context);
     }
-    draw_status(frame, status, model);
+    let status_areas = Layout::vertical(status_rows.into_iter().map(Constraint::Length));
+    for (status, area) in statuses
+        .into_iter()
+        .zip(status_areas.split(status_area).iter())
+    {
+        frame.render_widget(status, *area);
+    }
     draw_footer(frame, footer, model);
     if model.help {
         draw_help(frame, body, model);
@@ -77,13 +87,35 @@ fn context_text(model: &Model) -> String {
     parts.join("  ")
 }
 
-fn draw_status(frame: &mut Frame<'_>, area: Rect, model: &Model) {
-    if let Some(text) = &model.status {
-        frame.render_widget(
-            Paragraph::new(Line::styled(text.clone(), theme::STATUS)),
-            area,
-        );
+fn status_paragraphs(model: &Model) -> Vec<Paragraph<'static>> {
+    let messages = model.status.iter().flat_map(|status| status.lines());
+    messages
+        .map(|message| {
+            Paragraph::new(Line::styled(message.to_owned(), theme::STATUS))
+                .wrap(Wrap { trim: false })
+        })
+        .collect()
+}
+
+fn wanted_rows(statuses: &[Paragraph<'_>], width: u16) -> Vec<u16> {
+    let rows = |status: &Paragraph<'_>| status.line_count(width).min(MAX_STATUS_ROWS);
+    statuses
+        .iter()
+        .map(|status| u16::try_from(rows(status)).unwrap_or(u16::MAX))
+        .collect()
+}
+
+// Older messages give up rows first: down to one row each, then to none.
+fn fit_status_rows(mut rows: Vec<u16>, room: u16) -> Vec<u16> {
+    let mut excess = rows.iter().sum::<u16>().saturating_sub(room);
+    for floor in [1, 0] {
+        for row in &mut rows {
+            let cut = row.saturating_sub(floor).min(excess);
+            *row = row.saturating_sub(cut);
+            excess = excess.saturating_sub(cut);
+        }
     }
+    rows
 }
 
 fn hint_spans(hints: &[Hint]) -> Vec<Span<'static>> {
@@ -222,6 +254,71 @@ mod tests {
         let mut model = loaded_model();
         model.status = Some("Opening https://example.com".to_owned());
         insta::assert_snapshot!("status_80x24", render(&mut model, 80, 6));
+    }
+
+    #[test]
+    fn a_long_status_wraps_so_its_end_stays_visible() {
+        let mut model = loaded_model();
+        model.status = Some(format!(
+            "Failed to stop task: {} end-of-message",
+            "x".repeat(100)
+        ));
+        let rendered = render(&mut model, 80, 8);
+        assert!(rendered.contains("end-of-message"), "{rendered}");
+        assert!(rendered.contains("q quit"), "{rendered}");
+    }
+
+    #[test]
+    fn a_status_of_two_messages_shows_one_per_row() {
+        let mut model = loaded_model();
+        model.status = Some("first message\nsecond message".to_owned());
+        let rendered = render(&mut model, 80, 8);
+        let rows: Vec<&str> = rendered
+            .lines()
+            .filter(|line| line.contains("message"))
+            .map(str::trim)
+            .collect();
+        assert_eq!(rows, ["first message", "second message"], "{rendered}");
+    }
+
+    #[test]
+    fn a_late_result_stays_visible_under_a_long_status() {
+        let mut model = loaded_model();
+        model.status = Some(format!(
+            "Failed to trigger a deployment: {}\nStop requested for task fedcba98",
+            "AccessDenied ".repeat(40)
+        ));
+        for (width, height) in [(20, 5), (40, 8), (80, 24)] {
+            let rendered = render(&mut model, width, height);
+            assert!(rendered.contains("Failed to trigger"), "{rendered}");
+            assert!(rendered.contains("fedcba98"), "{rendered}");
+            let footer = rendered.lines().last().unwrap_or_default();
+            assert!(footer.starts_with("enter open"), "{rendered}");
+        }
+    }
+
+    #[test]
+    fn the_newest_results_win_when_there_are_more_than_rows() {
+        let mut model = loaded_model();
+        model.status = Some("first\nsecond\nthird\nfourth".to_owned());
+        let rendered = render(&mut model, 20, 5);
+        let rows: Vec<&str> = rendered.lines().map(str::trim).collect();
+        assert_eq!(
+            rows.get(1..4),
+            Some(["second", "third", "fourth"].as_slice())
+        );
+        assert!(rows.last().is_some_and(|row| row.starts_with("enter open")));
+    }
+
+    #[test]
+    fn a_status_takes_at_most_three_rows() {
+        let mut model = loaded_model();
+        model.status = Some("word ".repeat(200));
+        let rendered = render(&mut model, 40, 10);
+        let rows = rendered.lines().filter(|line| line.contains("word"));
+        assert_eq!(rows.count(), 3, "{rendered}");
+        let footer = rendered.lines().last().unwrap_or_default();
+        assert!(footer.starts_with("enter open"), "{rendered}");
     }
 
     #[test]

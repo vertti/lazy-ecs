@@ -19,7 +19,7 @@ A screen is a state machine plus a draw function. It never does I/O. It asks for
 1. `new(id, ...)` stores the arguments. No work.
 2. `on_enter(ctx)` returns the effects that load the screen's data.
 3. `on_response(response, ctx)` stores the result and may return more effects.
-4. `on_key(key, ctx)` changes state and returns an `Outcome`: stay, push a child or pop, plus effects.
+4. `on_key(key, ctx)` changes state and returns an `Outcome`: stay or push a child, plus effects.
 5. `draw(frame, area, ctx)` renders the current state.
 
 `is_busy()` returns true while the screen is loading or tailing. The runtime only ticks the loading indicator while some screen is busy.
@@ -59,19 +59,22 @@ pub(crate) fn screen(id: ScreenId, cluster: String, service: String) -> TextScre
 
 `on_key` and `on_response` return an `Outcome`. Build it with the constructors.
 
-| To                                                | Write                                                                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Stay                                              | `Outcome::default()`                                                                  |
-| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))`                          |
-| Ask for I/O                                       | `Outcome::effects(vec![...])`                                                         |
-| Show one line above the footer until the next key | `Outcome::status(text)`                                                               |
-| Go back                                           | `Outcome { nav: Nav::Pop, ..Outcome::default() }`, with `use crate::app::screen::Nav` |
+| To                                                | Write                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Stay                                              | `Outcome::default()`                                         |
+| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))` |
+| Ask for I/O                                       | `Outcome::effects(vec![...])`                                |
+| Show one line above the footer until the next key | `Outcome { status: Some(text), ..Outcome::default() }`       |
 
 `Effect::OpenUrl` sets the status line itself ("Opening <url>"), and a failure to open the browser replaces it. Do not add a status for it.
 
 ## Keys
 
-Ctrl-C always quits. The app handles `q`, `?`, Esc and `b` before the screen sees them, unless `wants_text_input()` returns true. Then every key except Ctrl-C reaches the screen. Return true while a filter or a confirm dialog is open, and only then. `ListPage::wants_text_input()` covers the filter.
+Ctrl-C always quits. The app handles `q`, `?`, Esc and `b` before the screen sees them, unless `wants_text_input()` returns true. Then every key except Ctrl-C reaches the screen. Return true while a filter or a confirm dialog is open and drawn, and only then. A focused filter behind a loading or failed state returns false, or Esc and `q` would stop working there. `ListPage::wants_text_input()` covers the filter.
+
+A screen with a confirm dialog also returns true from `has_dialog()` while the dialog is open. The app types pasted text only into a text input, and it drops every key held with Control or Alt unless a text input has focus. `has_dialog()` is what keeps a paste or a chord from answering the dialog. `Input` types a character held with both Control and Alt, because that is AltGr on Windows.
+
+A screen does not pop itself. Going back is the app's Esc and `b`.
 
 `Menu` handles arrows, `j`, `k`, Home, End, PageUp, PageDown, Enter and `/`. `ListPage` handles `r`. Do not handle these again.
 

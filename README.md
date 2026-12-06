@@ -132,6 +132,8 @@ Two actions change anything. Both ask for confirmation, and the dialog names the
 - Force new deployment: on a service screen, key `f`.
 - Stop task: on a task screen, key `s`.
 
+The result names the service or task and shows above the footer, also when you have left the screen. The screen reloads after a success.
+
 ```text
 > ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
   ✗ v6 web-api (fed987cb) - unknown - 22:05:09
@@ -179,6 +181,8 @@ Reload:
 
 While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
 
+Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. A key held with `Ctrl` or `Alt` does nothing outside a text field, except that `Ctrl-C` quits and any key closes the help.
+
 Action keys, shown in brackets in the lists:
 
 | Screen              | Key                     | Action                                                                        |
@@ -195,7 +199,6 @@ Action keys, shown in brackets in the lists:
 | Task                | `s`                     | Stop task                                                                     |
 | Logs                | `f`                     | Filter by CloudWatch pattern                                                  |
 | Logs                | `c`                     | Clear the filter                                                              |
-| Logs                | `s`                     | Stop the tail and go back                                                     |
 | Confirmation dialog | `y` or `n`              | Yes or no. `Esc` also means no                                                |
 | Confirmation dialog | `Tab`, `←` `→`, `h` `l` | Move between the buttons. `Enter` presses the focused one, which starts on No |
 
