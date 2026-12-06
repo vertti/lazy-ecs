@@ -526,7 +526,7 @@ mod tests {
     fn pushed(outcome: Outcome) -> Box<dyn Screen> {
         match outcome.nav {
             Nav::Push(screen) => screen,
-            _ => panic!("expected a pushed screen"),
+            Nav::Stay => panic!("expected a pushed screen"),
         }
     }
 

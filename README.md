@@ -132,10 +132,12 @@ Active filter: -healthcheck
 
 ### Actions
 
-Two actions change anything. Both ask for confirmation, and the dialog names the target, the account and the region.
+Two actions change anything. Both ask for confirmation, and the dialog names the target, the account and the region. The dialog starts on No. To confirm, move to Yes with `←` or `→` and press `Enter`. No letter key means yes.
 
 - Force new deployment: on a service screen, key `f`.
 - Stop task: on a task screen, key `s`.
+
+The result names the service or task and shows above the footer, also when you have left the screen. The screen reloads after a success.
 
 ```text
   Tasks (2)
@@ -152,7 +154,8 @@ Two actions change anything. Both ask for confirmation, and the dialog names the
           │Account: 123456789012                                     │
           │Region:  eu-west-1                                        │
           │                                                          │
-          │[ Yes (y) ]  [ No (n) ]                                   │
+          │[ Yes ]  [ No ]                                           │
+          │Choose with ← →, then press Enter                         │
           └──────────────────────────────────────────────────────────┘
 ```
 
@@ -184,25 +187,27 @@ Reload:
 
 While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
 
+Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. Such a paste can open a confirmation dialog, but its text cannot move the dialog from No to Yes, because that takes an arrow key. Two cases are left. A paste that carries the escape sequence of an arrow key and then a line break confirms. So does a paste with a line break after you moved to Yes yourself. A key held with `Ctrl` or `Alt` does nothing outside a text field, except that `Ctrl-C` quits and any key closes the help.
+
 Action keys, shown in brackets in the lists:
 
-| Screen              | Key                     | Action                                                                        |
-| ------------------- | ----------------------- | ----------------------------------------------------------------------------- |
-| Cluster             | `o`                     | Open in AWS console                                                           |
-| Service             | `e`                     | Show service events                                                           |
-| Service             | `m`                     | Show metrics                                                                  |
-| Service             | `o`                     | Open in AWS console                                                           |
-| Service             | `f`                     | Force new deployment                                                          |
-| Task                | `d`                     | Show task details as scrollable text                                          |
-| Task                | `h`                     | Show task history and failures                                                |
-| Task                | `c`                     | Compare task definitions                                                      |
-| Task                | `o`                     | Open in AWS console                                                           |
-| Task                | `s`                     | Stop task                                                                     |
-| Logs                | `f`                     | Filter by CloudWatch pattern                                                  |
-| Logs                | `c`                     | Clear the filter                                                              |
-| Logs                | `s`                     | Stop the tail and go back                                                     |
-| Confirmation dialog | `y` or `n`              | Yes or no. `Esc` also means no                                                |
-| Confirmation dialog | `Tab`, `←` `→`, `h` `l` | Move between the buttons. `Enter` presses the focused one, which starts on No |
+| Screen              | Key        | Action                                           |
+| ------------------- | ---------- | ------------------------------------------------ |
+| Cluster             | `o`        | Open in AWS console                              |
+| Service             | `e`        | Show service events                              |
+| Service             | `m`        | Show metrics                                     |
+| Service             | `o`        | Open in AWS console                              |
+| Service             | `f`        | Force new deployment                             |
+| Task                | `d`        | Show task details as scrollable text             |
+| Task                | `h`        | Show task history and failures                   |
+| Task                | `c`        | Compare task definitions                         |
+| Task                | `o`        | Open in AWS console                              |
+| Task                | `s`        | Stop task                                        |
+| Logs                | `f`        | Filter by CloudWatch pattern                     |
+| Logs                | `c`        | Clear the filter                                 |
+| Confirmation dialog | `←` `→`    | Move between Yes and No. The dialog starts on No |
+| Confirmation dialog | `Enter`    | Answer with the selected button                  |
+| Confirmation dialog | `n`, `Esc` | No                                               |
 
 ## Installation
 

@@ -16,5 +16,6 @@ expression: "render(&mut screen, 80, 24)"
           │Account: 123456789012                                     │
           │Region:  eu-west-1                                        │
           │                                                          │
-          │[ Yes (y) ]  [ No (n) ]                                   │
+          │[ Yes ]  [ No ]                                           │
+          │Choose with ← →, then press Enter                         │
           └──────────────────────────────────────────────────────────┘

@@ -36,12 +36,11 @@ impl Input {
 
     /// Returns true when the text changed.
     pub(crate) fn on_key(&mut self, key: KeyEvent) -> bool {
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        let held = key.modifiers & altgr;
         match key.code {
-            KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
+            // Control and Alt together are AltGr on Windows, which types a character.
+            KeyCode::Char(c) if held.is_empty() || held == altgr => {
                 self.text.insert(self.byte_index(self.cursor), c);
                 self.cursor = self.cursor.saturating_add(1);
                 true
@@ -161,6 +160,15 @@ mod tests {
         input.on_key(key(KeyCode::Home));
         input.on_key(key(KeyCode::Delete));
         assert_eq!(input.text(), "本");
+    }
+
+    #[test]
+    fn a_character_typed_with_altgr_is_inserted() {
+        let mut input = Input::default();
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        assert!(input.on_key(KeyEvent::new(KeyCode::Char('@'), altgr)));
+        assert!(!input.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT)));
+        assert_eq!(input.text(), "@");
     }
 
     #[test]

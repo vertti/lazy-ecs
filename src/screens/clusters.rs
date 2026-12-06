@@ -144,7 +144,7 @@ mod tests {
     fn pushed_title(outcome: Outcome) -> Option<String> {
         match outcome.nav {
             Nav::Push(screen) => Some(screen.title()),
-            _ => None,
+            Nav::Stay => None,
         }
     }
 

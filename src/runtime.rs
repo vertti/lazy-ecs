@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, Write};
 use std::pin::pin;
 use std::time::Duration;
 
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyEventKind,
+};
+use crossterm::execute;
 use futures_util::{Stream, StreamExt as _};
 use lazy_ecs_aws::{Aws, AwsError};
 use lazy_ecs_core::logs::LogEvent;
@@ -31,8 +34,17 @@ pub(crate) fn block_on<T>(future: impl Future<Output = T>) -> io::Result<T> {
 )]
 pub(crate) async fn run(aws: &Aws, context: Context, root: Box<dyn Screen>) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
-    let result = event_loop(&mut terminal, aws, context, root).await;
+    let session = event_loop(&mut terminal, aws, context, root);
+    let result = with_bracketed_paste(&mut io::stdout(), session).await;
     ratatui::restore();
+    result
+}
+
+// A console that refuses the mode delivers a paste as key presses, so the error is not fatal.
+async fn with_bracketed_paste<T>(out: &mut impl Write, session: impl Future<Output = T>) -> T {
+    drop(execute!(out, EnableBracketedPaste));
+    let result = session.await;
+    drop(execute!(out, DisableBracketedPaste));
     result
 }
 
@@ -80,6 +92,7 @@ async fn event_loop(
 fn msg_from_event(event: &Event) -> Option<Msg> {
     match event {
         Event::Key(key) if key.kind != KeyEventKind::Release => Some(Msg::Key(*key)),
+        Event::Paste(text) => Some(Msg::Paste(text.clone())),
         _ => None,
     }
 }
@@ -223,13 +236,21 @@ async fn execute(aws: &Aws, request: Request) -> Response {
             hours,
         } => Response::ServiceMetrics(aws.service_metrics(&cluster, &service, hours).await),
         Request::ForceNewDeployment { cluster, service } => {
-            Response::ForceNewDeployment(aws.force_new_deployment(&cluster, &service).await)
+            let result = aws.force_new_deployment(&cluster, &service).await;
+            Response::ForceNewDeployment {
+                cluster,
+                service,
+                result,
+            }
         }
         Request::StopTask {
             cluster,
             task_arn,
             reason,
-        } => Response::StopTask(aws.stop_task(&cluster, &task_arn, &reason).await),
+        } => {
+            let result = aws.stop_task(&cluster, &task_arn, &reason).await;
+            Response::StopTask { task_arn, result }
+        }
         Request::RecentLogs {
             target,
             filter,
@@ -245,6 +266,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::Poll;
 
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use futures_util::stream;
     use tokio::task::yield_now;
 
@@ -276,6 +298,47 @@ mod tests {
 
     fn tails() -> Tails {
         Tails::new(mpsc::unbounded_channel().0)
+    }
+
+    #[test]
+    fn a_paste_is_one_message_and_never_key_presses() {
+        let pasted = Event::Paste("sy".to_owned());
+        assert_eq!(msg_from_event(&pasted), Some(Msg::Paste("sy".to_owned())));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn bracketed_paste_is_on_for_the_session_and_off_after_it() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        #[derive(Clone, Default)]
+        struct Written(Rc<RefCell<Vec<u8>>>);
+        impl Write for Written {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.borrow_mut().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let out = Written::default();
+        let session = async { out.0.borrow().clone() };
+        let during = with_bracketed_paste(&mut out.clone(), session).await;
+        assert_eq!(during, b"\x1b[?2004h");
+        assert_eq!(*out.0.borrow(), b"\x1b[?2004h\x1b[?2004l");
+    }
+
+    #[test]
+    fn a_key_release_is_no_message_and_a_repeat_keeps_its_kind() {
+        let y = |kind| KeyEvent::new_with_kind(KeyCode::Char('y'), KeyModifiers::NONE, kind);
+        let release = y(KeyEventKind::Release);
+        assert_eq!(msg_from_event(&Event::Key(release)), None);
+        for kind in [KeyEventKind::Press, KeyEventKind::Repeat] {
+            let sent = y(kind);
+            assert_eq!(msg_from_event(&Event::Key(sent)), Some(Msg::Key(sent)));
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]

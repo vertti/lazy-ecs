@@ -10,7 +10,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
-use crate::app::screen::Nav;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::input::Input;
@@ -375,7 +374,6 @@ impl Screen for LogsScreen {
         vec![
             hint("f", "filter"),
             hint("c", "clear filter"),
-            hint("s", "stop"),
             hint("↑/↓", "scroll"),
         ]
     }
@@ -397,10 +395,6 @@ impl Screen for LogsScreen {
             return self.on_input_key(key, ctx);
         }
         match key.code {
-            KeyCode::Char('s') => Outcome {
-                nav: Nav::Pop,
-                ..Outcome::default()
-            },
             KeyCode::Char('f') if self.can_filter() => {
                 self.input = Some(Input::default());
                 Outcome::default()
@@ -497,6 +491,7 @@ mod tests {
     use lazy_ecs_core::error::{AwsError, AwsErrorKind};
 
     use super::*;
+    use crate::app::screen::Nav;
     use crate::ui::testing::{key, render, test_context};
 
     const TASK_ARN: &str = "arn:aws:ecs:eu-west-1:123456789012:task/production/abc123";
@@ -924,10 +919,12 @@ mod tests {
     }
 
     #[test]
-    fn s_goes_back() {
-        let outcome = ready().on_key(key(KeyCode::Char('s')), &test_context());
-        assert!(matches!(outcome.nav, Nav::Pop));
+    fn s_is_not_a_key_on_the_logs_screen() {
+        let mut screen = ready();
+        let outcome = screen.on_key(key(KeyCode::Char('s')), &test_context());
+        assert!(matches!(outcome.nav, Nav::Stay));
         assert_eq!(outcome.effects, Vec::<Effect>::new());
+        assert!(screen.hints().iter().all(|hint| hint.key != "s"));
     }
 
     #[test]

@@ -19,7 +19,7 @@ A screen is a state machine plus a draw function. It never does I/O. It asks for
 1. `new(id, ...)` stores the arguments. No work.
 2. `on_enter(ctx)` returns the effects that load the screen's data.
 3. `on_response(response, ctx)` stores the result and may return more effects.
-4. `on_key(key, ctx)` changes state and returns an `Outcome`: stay, push a child or pop, plus effects.
+4. `on_key(key, ctx)` changes state and returns an `Outcome`: stay or push a child, plus effects.
 5. `draw(frame, area, ctx)` renders the current state.
 
 `is_busy()` returns true while the screen is loading or tailing. The runtime only ticks the loading indicator while some screen is busy.
@@ -59,19 +59,22 @@ pub(crate) fn screen(id: ScreenId, cluster: String, service: String) -> TextScre
 
 `on_key` and `on_response` return an `Outcome`. Build it with the constructors.
 
-| To                                                | Write                                                                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Stay                                              | `Outcome::default()`                                                                  |
-| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))`                          |
-| Ask for I/O                                       | `Outcome::effects(vec![...])`                                                         |
-| Show one line above the footer until the next key | `Outcome::status(text)`                                                               |
-| Go back                                           | `Outcome { nav: Nav::Pop, ..Outcome::default() }`, with `use crate::app::screen::Nav` |
+| To                                                | Write                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Stay                                              | `Outcome::default()`                                         |
+| Open a child screen                               | `Outcome::push(Box::new(Child::new(ScreenId::next(), ...)))` |
+| Ask for I/O                                       | `Outcome::effects(vec![...])`                                |
+| Show one line above the footer until the next key | `Outcome { status: Some(text), ..Outcome::default() }`       |
 
 `Effect::OpenUrl` sets the status line itself ("Opening <url>"), and a failure to open the browser replaces it. Do not add a status for it.
 
 ## Keys
 
-Ctrl-C always quits. The app handles `q`, `?`, Esc and `b` before the screen sees them, unless `wants_text_input()` returns true. Then every key except Ctrl-C reaches the screen. Return true while a filter or a confirm dialog is open, and only then. `ListPage::wants_text_input()` covers the filter.
+Ctrl-C always quits. The app handles `q`, `?`, Esc and `b` before the screen sees them, unless `wants_text_input()` returns true. Then every key except Ctrl-C reaches the screen. Return true while a filter or a confirm dialog is open and drawn, and only then. A focused filter behind a loading or failed state returns false, or Esc and `q` would stop working there. `ListPage::wants_text_input()` covers the filter.
+
+A screen with a confirm dialog also returns true from `has_dialog()` while the dialog is open. The app types pasted text only into a text input, and it drops every key held with Control or Alt unless a text input has focus. `has_dialog()` is what keeps a paste or a chord from answering the dialog. `Input` types a character held with both Control and Alt, because that is AltGr on Windows.
+
+A screen does not pop itself. Going back is the app's Esc and `b`.
 
 `Menu` handles arrows, `j`, `k`, Home, End, PageUp, PageDown, Enter and `/`. `ListPage` handles `r`. Do not handle these again.
 
@@ -79,7 +82,7 @@ Reserved keys, never an action shortcut: `q` `b` `r` `j` `k` `/` `?`.
 
 Every action on a screen is both a list entry and a shortcut key. Pass it to `Menu::new` as an `Action { key, label, value }`. The menu lists it after the items, and its key works from any row. Add the key to `hints()` with `chrome::hint("o", "console")`.
 
-Write actions (force deployment, stop task) open `ui::confirm::Confirm`. The dialog names the target, the account and the region. It defaults to No. Send the request only on `Answer::Yes`, and test that no effect leaves the screen before it.
+Write actions (force deployment, stop task) open `ui::confirm::Confirm`. The dialog names the target, the account and the region. It defaults to No, and Yes takes Left or Right and then Enter. Give Yes no letter key: a paste can arrive as key presses, and printable text holds no arrow key. Send the request only on `Answer::Yes`, and test that no effect leaves the screen before it.
 
 ## Layout
 
@@ -99,7 +102,7 @@ Use what `src/ui` has.
 | `load`      | `Load<T>`, `draw_pending`                                                                                                                                                                     | Loading state for a screen that is not a list.                                                                                                                                                                                                                                                                                                                                                                        |
 | `tabs`      | `expand_tabs(line)`                                                                                                                                                                           | Tab characters to 8-column stops, for text a terminal would have aligned. ratatui drops a raw tab.                                                                                                                                                                                                                                                                                                                    |
 | `text_view` | `TextView::new(Vec<Line<'static>>)`, `TextView::tail(cap)`, `push(line)`, `clear()`, `is_following()`, `on_key -> bool`, `draw`                                                               | Scrolling text. Long lines wrap; nothing is cut. Scrolls by rows. Only a `tail` view follows: it keeps the newest `cap` lines and stays at the bottom until the user scrolls up. `is_following()` is current after `draw`. A line over 2,048 graphemes is stored as several lines. A `Line` does not break on `\n`, and ratatui drops control characters, tabs included, when it draws; split and replace them first. |
-| `confirm`   | `Confirm::new(action, target, ctx)`, `.with_note(text)`, `on_key -> Option<Answer>`, `draw`                                                                                                   | Yes/No dialog for write actions. `Answer::{Yes, No}`. Long targets and notes wrap. While the dialog does not fit the area it asks for a larger terminal and refuses Yes.                                                                                                                                                                                                                                              |
+| `confirm`   | `Confirm::new(action, target, ctx)`, `.with_note(text)`, `on_key -> Option<Answer>`, `draw`                                                                                                   | Yes/No dialog for write actions. `Answer::{Yes, No}`. Left or Right moves between the buttons and Enter answers; `n` and Esc answer No. Long targets and notes wrap. While the dialog does not fit the area it asks for a larger terminal and refuses Yes.                                                                                                                                                            |
 | `input`     | `Input`, `text`, `clear`, `on_key -> bool`, `line(prompt)`                                                                                                                                    | One line of text entry.                                                                                                                                                                                                                                                                                                                                                                                               |
 | `chrome`    | `hint(key, label)`                                                                                                                                                                            | Footer hints. The app draws the header, status line and footer; a screen draws only its own area.                                                                                                                                                                                                                                                                                                                     |
 | `theme`     | `Tone::{Healthy, Warning, Pending, Failure}` with `symbol()`, `style()`, `span()`; `health_tone(ServiceHealth)`; `SELECTED`, `DIM`, `HEADER`, `ERROR`, `STATUS`, `INFO`, `KEY_HINT`, `CURSOR` | Colours and symbols.                                                                                                                                                                                                                                                                                                                                                                                                  |

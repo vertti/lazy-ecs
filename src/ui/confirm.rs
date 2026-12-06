@@ -1,5 +1,5 @@
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -9,6 +9,7 @@ use super::theme;
 use crate::app::Context;
 
 const MAX_WIDTH: u16 = 60;
+const HOW_TO_ANSWER: &str = "Choose with ← →, then press Enter";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Answer {
@@ -52,15 +53,18 @@ impl Confirm {
         if self.fits { Some(Answer::Yes) } else { None }
     }
 
+    // No letter answers Yes: a paste can arrive as key presses, and printable text holds no arrow key.
     pub(crate) const fn on_key(&mut self, key: KeyEvent) -> Option<Answer> {
+        if matches!(key.kind, KeyEventKind::Repeat) {
+            return None;
+        }
         match key.code {
-            KeyCode::Char('y' | 'Y') => self.affirm(),
             KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(Answer::No),
             KeyCode::Enter => match self.focus {
                 Answer::Yes => self.affirm(),
                 Answer::No => Some(Answer::No),
             },
-            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::Char('h' | 'l') => {
+            KeyCode::Left | KeyCode::Right => {
                 self.focus = match self.focus {
                     Answer::Yes => Answer::No,
                     Answer::No => Answer::Yes,
@@ -93,10 +97,11 @@ impl Confirm {
         }
         lines.push(Line::default());
         lines.push(Line::from(vec![
-            self.button(Answer::Yes, "[ Yes (y) ]"),
+            self.button(Answer::Yes, "[ Yes ]"),
             Span::raw("  "),
-            self.button(Answer::No, "[ No (n) ]"),
+            self.button(Answer::No, "[ No ]"),
         ]));
+        lines.push(Line::styled(HOW_TO_ANSWER, theme::DIM));
         lines
     }
 
@@ -120,6 +125,8 @@ impl Confirm {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::crossterm::event::KeyModifiers;
+
     use super::*;
     use crate::ui::testing::{key, render_frame, test_context};
 
@@ -141,10 +148,27 @@ mod tests {
         dialog
     }
 
+    fn repeat(code: KeyCode) -> KeyEvent {
+        KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Repeat)
+    }
+
+    #[test]
+    fn a_repeated_key_neither_answers_nor_moves_the_focus() {
+        let mut dialog = confirm();
+        for code in [KeyCode::Left, KeyCode::Char('n'), KeyCode::Enter] {
+            assert_eq!(dialog.on_key(repeat(code)), None, "{code:?}");
+        }
+        assert_eq!(dialog.on_key(key(KeyCode::Enter)), Some(Answer::No));
+        dialog.on_key(key(KeyCode::Left));
+        assert_eq!(dialog.on_key(repeat(KeyCode::Enter)), None);
+        assert_eq!(dialog.on_key(key(KeyCode::Enter)), Some(Answer::Yes));
+    }
+
     #[test]
     fn a_dialog_that_was_never_drawn_refuses_yes() {
         let mut dialog = unseen();
-        assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), None);
+        dialog.on_key(key(KeyCode::Left));
+        assert_eq!(dialog.on_key(key(KeyCode::Enter)), None);
         assert_eq!(dialog.on_key(key(KeyCode::Char('n'))), Some(Answer::No));
     }
 
@@ -152,9 +176,7 @@ mod tests {
     fn a_clipped_dialog_refuses_yes_but_still_answers_no() {
         let mut dialog = unseen();
         drawn_at(&mut dialog, 20, 5);
-        assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), None);
-        assert_eq!(dialog.on_key(key(KeyCode::Char('Y'))), None);
-        dialog.on_key(key(KeyCode::Tab));
+        dialog.on_key(key(KeyCode::Left));
         assert_eq!(dialog.on_key(key(KeyCode::Enter)), None);
         assert_eq!(dialog.on_key(key(KeyCode::Char('n'))), Some(Answer::No));
         assert_eq!(dialog.on_key(key(KeyCode::Char('N'))), Some(Answer::No));
@@ -164,7 +186,7 @@ mod tests {
     #[test]
     fn shrinking_after_focus_moved_to_yes_refuses_enter() {
         let mut dialog = confirm();
-        dialog.on_key(key(KeyCode::Tab));
+        dialog.on_key(key(KeyCode::Left));
         drawn_at(&mut dialog, 20, 5);
         assert_eq!(dialog.on_key(key(KeyCode::Enter)), None);
         drawn_at(&mut dialog, 80, 24);
@@ -176,7 +198,8 @@ mod tests {
         for width in [0, 1, 2] {
             let mut dialog = unseen();
             drawn_at(&mut dialog, width, 250);
-            assert_eq!(dialog.on_key(key(KeyCode::Char('y'))), None, "{width}");
+            dialog.on_key(key(KeyCode::Left));
+            assert_eq!(dialog.on_key(key(KeyCode::Enter)), None, "{width}");
         }
     }
 
@@ -200,22 +223,15 @@ mod tests {
     }
 
     #[test]
-    fn answer_keys() {
-        let cases = [
-            (KeyCode::Char('y'), Answer::Yes),
-            (KeyCode::Char('Y'), Answer::Yes),
-            (KeyCode::Char('n'), Answer::No),
-            (KeyCode::Char('N'), Answer::No),
-            (KeyCode::Esc, Answer::No),
-        ];
-        for (code, answer) in cases {
-            assert_eq!(confirm().on_key(key(code)), Some(answer), "{code:?}");
+    fn n_and_escape_answer_no() {
+        for code in [KeyCode::Char('n'), KeyCode::Char('N'), KeyCode::Esc] {
+            assert_eq!(confirm().on_key(key(code)), Some(Answer::No), "{code:?}");
         }
     }
 
     #[test]
-    fn moving_focus_changes_what_enter_answers() {
-        for code in [KeyCode::Left, KeyCode::Right, KeyCode::Tab] {
+    fn an_arrow_key_then_enter_answers_yes_and_a_second_arrow_takes_it_back() {
+        for code in [KeyCode::Left, KeyCode::Right] {
             let mut dialog = confirm();
             assert_eq!(dialog.on_key(key(code)), None, "{code:?}");
             assert_eq!(dialog.on_key(key(KeyCode::Enter)), Some(Answer::Yes));
@@ -225,8 +241,48 @@ mod tests {
     }
 
     #[test]
-    fn other_keys_are_ignored() {
-        assert_eq!(confirm().on_key(key(KeyCode::Char('x'))), None);
+    fn a_key_that_text_can_hold_neither_answers_yes_nor_moves_the_focus() {
+        for code in [
+            KeyCode::Char('y'),
+            KeyCode::Char('Y'),
+            KeyCode::Char('h'),
+            KeyCode::Char('l'),
+            KeyCode::Char('x'),
+            KeyCode::Tab,
+            KeyCode::BackTab,
+        ] {
+            let mut dialog = confirm();
+            assert_eq!(dialog.on_key(key(code)), None, "{code:?}");
+            assert_eq!(dialog.on_key(key(KeyCode::Enter)), Some(Answer::No));
+        }
+    }
+
+    #[test]
+    fn enter_after_text_answers_with_the_button_selected_before_the_text() {
+        for (selected, answer) in [(false, Answer::No), (true, Answer::Yes)] {
+            let mut dialog = confirm();
+            if selected {
+                dialog.on_key(key(KeyCode::Left));
+            }
+            for code in [KeyCode::Char('y'), KeyCode::Char('x'), KeyCode::Tab] {
+                assert_eq!(dialog.on_key(key(code)), None, "{selected} {code:?}");
+            }
+            assert_eq!(
+                dialog.on_key(key(KeyCode::Enter)),
+                Some(answer),
+                "{selected}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_dialog_says_how_to_answer() {
+        let rendered = render(80, 24);
+        assert!(rendered.contains("[ Yes ]  [ No ]"), "{rendered}");
+        assert!(
+            rendered.contains("Choose with ← →, then press Enter"),
+            "{rendered}"
+        );
     }
 
     #[test]

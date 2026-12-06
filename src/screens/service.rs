@@ -31,6 +31,7 @@ pub(crate) struct ServiceScreen {
     tasks: Option<Result<Vec<Task>, String>>,
     desired: Option<Result<Option<String>, String>>,
     confirm: Option<Confirm>,
+    reload_owed: bool,
 }
 
 impl ServiceScreen {
@@ -51,6 +52,7 @@ impl ServiceScreen {
             tasks: None,
             desired: None,
             confirm: None,
+            reload_owed: false,
         }
     }
 
@@ -77,10 +79,13 @@ impl ServiceScreen {
         }
     }
 
-    fn settle(&mut self, ctx: &Context) {
+    fn settle(&mut self, ctx: &Context) -> Outcome {
         let (Some(tasks), Some(desired)) = (&self.tasks, &self.desired) else {
-            return;
+            return Outcome::default();
         };
+        if std::mem::take(&mut self.reload_owed) {
+            return Outcome::effects(self.request());
+        }
         match (tasks, desired) {
             (Ok(tasks), Ok(desired)) => {
                 let items = tasks
@@ -93,6 +98,7 @@ impl ServiceScreen {
             }
             (Err(message), _) | (_, Err(message)) => self.page.failed(message.clone()),
         }
+        Outcome::default()
     }
 
     fn choose(&mut self, choice: Choice, ctx: &Context) -> Outcome {
@@ -122,6 +128,14 @@ impl ServiceScreen {
                 Outcome::default()
             }
         }
+    }
+
+    fn reload_after_write(&mut self) -> Vec<Effect> {
+        if self.page.is_busy() {
+            self.reload_owed = true;
+            return Vec::new();
+        }
+        self.request()
     }
 
     fn answer(&mut self, answer: Answer) -> Outcome {
@@ -191,6 +205,10 @@ impl Screen for ServiceScreen {
         self.confirm.is_some() || self.page.wants_text_input()
     }
 
+    fn has_dialog(&self) -> bool {
+        self.confirm.is_some()
+    }
+
     fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
         self.request()
     }
@@ -209,10 +227,11 @@ impl Screen for ServiceScreen {
     }
 
     fn on_response(&mut self, response: Response, ctx: &Context) -> Outcome {
+        let status = response.write_status();
         match response {
             Response::Tasks(result) => {
                 self.tasks = Some(result.map_err(|err| err.message));
-                self.settle(ctx);
+                self.settle(ctx)
             }
             Response::Service(result) => {
                 self.desired = Some(
@@ -220,21 +239,21 @@ impl Screen for ServiceScreen {
                         .map(|service| service.and_then(|service| service.task_definition_arn))
                         .map_err(|err| err.message),
                 );
-                self.settle(ctx);
+                self.settle(ctx)
             }
-            Response::ForceNewDeployment(result) => {
-                let service = &self.service;
-                return Outcome::status(match result {
-                    Ok(()) => format!("Successfully triggered deployment for '{service}'"),
-                    Err(err) => format!(
-                        "Failed to trigger deployment for '{service}': {}",
-                        err.message
-                    ),
-                });
+            Response::ForceNewDeployment { result, .. } => {
+                let effects = match result {
+                    Ok(()) => self.reload_after_write(),
+                    Err(_) => Vec::new(),
+                };
+                Outcome {
+                    effects,
+                    status,
+                    ..Outcome::default()
+                }
             }
-            _ => {}
+            _ => Outcome::default(),
         }
-        Outcome::default()
     }
 
     fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &Context) {
@@ -328,6 +347,14 @@ mod tests {
         screen
     }
 
+    fn deployed(result: Result<(), AwsError>) -> Response {
+        Response::ForceNewDeployment {
+            cluster: "production".to_owned(),
+            service: "web-api".to_owned(),
+            result,
+        }
+    }
+
     fn error() -> AwsError {
         AwsError::new(
             "DescribeServices",
@@ -350,7 +377,7 @@ mod tests {
     fn pushed_title(outcome: Outcome) -> Option<String> {
         match outcome.nav {
             Nav::Push(screen) => Some(screen.title()),
-            _ => None,
+            Nav::Stay => None,
         }
     }
 
@@ -589,19 +616,27 @@ mod tests {
     }
 
     #[test]
-    fn yes_sends_the_force_deployment_request() {
+    fn choosing_yes_sends_the_force_deployment_request() {
         let mut screen = confirming();
-        let outcome = press(&mut screen, KeyCode::Char('y'));
+        assert_eq!(press(&mut screen, KeyCode::Left).effects, Vec::new());
+        let outcome = press(&mut screen, KeyCode::Enter);
         assert_eq!(outcome.effects, vec![deploy_request(&screen)]);
         assert!(!screen.wants_text_input());
     }
 
     #[test]
-    fn moving_focus_to_yes_then_enter_sends_the_request() {
+    fn text_arriving_as_key_presses_never_deploys() {
         let mut screen = confirming();
-        assert_eq!(press(&mut screen, KeyCode::Tab).effects, Vec::new());
-        let outcome = press(&mut screen, KeyCode::Enter);
-        assert_eq!(outcome.effects, vec![deploy_request(&screen)]);
+        for code in [
+            KeyCode::Char('y'),
+            KeyCode::Tab,
+            KeyCode::Char('l'),
+            KeyCode::Char('h'),
+            KeyCode::Enter,
+        ] {
+            assert_eq!(press(&mut screen, code).effects, Vec::new(), "{code:?}");
+        }
+        assert!(!screen.wants_text_input());
     }
 
     #[test]
@@ -625,29 +660,79 @@ mod tests {
     fn yes_is_refused_until_the_dialog_has_been_drawn_to_fit() {
         let mut screen = loaded(tasks());
         press(&mut screen, KeyCode::Char('f'));
-        let outcome = press(&mut screen, KeyCode::Char('y'));
+        press(&mut screen, KeyCode::Left);
+        let outcome = press(&mut screen, KeyCode::Enter);
         assert_eq!(outcome.effects, Vec::new());
     }
 
     #[test]
     fn deployment_responses_become_a_status_line() {
         let mut screen = loaded(tasks());
-        let ok = screen.on_response(Response::ForceNewDeployment(Ok(())), &test_context());
+        let ok = screen.on_response(deployed(Ok(())), &test_context());
         assert_eq!(
             ok.status.as_deref(),
-            Some("Successfully triggered deployment for 'web-api'")
+            Some("Triggered a new deployment of web-api in cluster production")
         );
         let denied = AwsError::new(
             "UpdateService",
             AwsErrorKind::NotFound,
             "AccessDeniedException: denied",
         );
-        let err = screen.on_response(Response::ForceNewDeployment(Err(denied)), &test_context());
+        let err = screen.on_response(deployed(Err(denied)), &test_context());
         assert_eq!(
             err.status.as_deref(),
-            Some("Failed to trigger deployment for 'web-api': AccessDeniedException: denied")
+            Some(
+                "Failed to trigger a deployment of web-api in cluster production: \
+                 AccessDeniedException: denied"
+            )
         );
         assert!(matches!(err.nav, Nav::Stay));
+    }
+
+    #[test]
+    fn the_confirm_is_a_dialog_and_the_filter_is_not() {
+        let mut screen = loaded(tasks());
+        assert!(!screen.has_dialog());
+        press(&mut screen, KeyCode::Char('/'));
+        assert!(screen.wants_text_input());
+        assert!(!screen.has_dialog());
+        assert!(confirming().has_dialog());
+    }
+
+    #[test]
+    fn a_successful_deployment_reloads_the_tasks() {
+        let mut screen = loaded(tasks());
+        let outcome = screen.on_response(deployed(Ok(())), &test_context());
+        assert_eq!(outcome.effects.len(), 2);
+        assert!(screen.is_busy());
+        assert!(outcome.status.is_some());
+    }
+
+    #[test]
+    fn a_failed_deployment_reloads_nothing() {
+        let mut screen = loaded(tasks());
+        let outcome = screen.on_response(deployed(Err(error())), &test_context());
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(!screen.is_busy());
+    }
+
+    #[test]
+    fn a_deployment_answer_during_a_reload_reloads_once_that_load_settles() {
+        let ctx = test_context();
+        let mut screen = loaded(tasks());
+        press(&mut screen, KeyCode::Char('r'));
+        let outcome = screen.on_response(deployed(Ok(())), &ctx);
+        assert_eq!(outcome.effects, Vec::new());
+        assert!(outcome.status.is_some());
+        let first = screen.on_response(Response::Tasks(Ok(tasks())), &ctx);
+        assert_eq!(first.effects, Vec::new());
+        let settled = screen.on_response(Response::Service(Ok(Some(service()))), &ctx);
+        assert_eq!(settled.effects.len(), 2);
+        assert!(screen.is_busy());
+        screen.on_response(Response::Tasks(Ok(tasks())), &ctx);
+        let again = screen.on_response(Response::Service(Ok(Some(service()))), &ctx);
+        assert_eq!(again.effects, Vec::new());
+        assert!(!screen.is_busy());
     }
 
     #[test]

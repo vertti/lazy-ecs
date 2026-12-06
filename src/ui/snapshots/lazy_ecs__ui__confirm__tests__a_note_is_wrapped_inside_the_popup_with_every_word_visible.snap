@@ -8,7 +8,6 @@ expression: rendered
 
 
 
-
           ┌ Confirm ─────────────────────────────────────────────────┐
           │Force new deployment                                      │
           │Target:  web-api in cluster production                    │
@@ -18,5 +17,6 @@ expression: rendered
           │ECS will start a replacement task to maintain the         │
           │service's desired count.                                  │
           │                                                          │
-          │[ Yes (y) ]  [ No (n) ]                                   │
+          │[ Yes ]  [ No ]                                           │
+          │Choose with ← →, then press Enter                         │
           └──────────────────────────────────────────────────────────┘

@@ -8,17 +8,17 @@ Status: RUNNING
 Version: ✓ Desired version
 Created: 2024-03-10 12:34:56 +00:00
 Started: 2024-03-10 12:35:00 +00:00
-Containers (2):
-app  CPU 2┌ Confirm ─────────────────────────────────────────────────┐
-sidecar  C│Stop task                                                 │:1.2.3
-  Inspect │Target:  abc123de in service web                          │
-> Show log│Account: 123456789012                                     │
-  Show env│Region:  eu-west-1                                        │
-  Show sec│                                                          │
-  Show por│ECS will start a replacement task to maintain the         │
-  Show vol│service's desired count.                                  │
-  Show log│                                                          │
-  Show env│[ Yes (y) ]  [ No (n) ]                                   │
+Containers┌ Confirm ─────────────────────────────────────────────────┐
+app  CPU 2│Stop task                                                 │
+sidecar  C│Target:  abc123de in service web                          │:1.2.3
+  Inspect │Account: 123456789012                                     │
+> Show log│Region:  eu-west-1                                        │
+  Show env│                                                          │
+  Show sec│ECS will start a replacement task to maintain the         │
+  Show por│service's desired count.                                  │
+  Show vol│                                                          │
+  Show log│[ Yes ]  [ No ]                                           │
+  Show env│Choose with ← →, then press Enter                         │
   Show sec└──────────────────────────────────────────────────────────┘
   Show port mappings for 'sidecar'
   Show volume mounts for 'sidecar'
