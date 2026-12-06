@@ -38,7 +38,7 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 
 - Clusters: the clusters in your account and region.
 - Services: each service with a status symbol and its running/desired task count. `✓` is healthy, `▲` is scaling, `●` has pending tasks, `✗` has more running tasks than desired.
-- Tasks: each task with its definition revision, short id, image tags and creation time. `✓` marks tasks on the desired task definition, `✗` marks the others.
+- Tasks: each task with its definition revision, short id, image tags, creation time and, unless it is running, its status. `✓` marks tasks on the desired task definition, `✗` marks the others.
 - Task details: ARN, definition, status, version, times and a line per container with CPU, memory and image.
 - Open in AWS console: from a cluster, service or task, open the matching console page in your browser.
 
@@ -61,6 +61,7 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
   Actions
   [e] Show service events
   [m] Show metrics
+  [h] Show task history and failures
   [o] Open in AWS console
   [f] Force new deployment
 ```
@@ -69,7 +70,7 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 
 - Service events: the 20 most recent events, newest first, labelled as deployment, scaling, failure or other.
 - Metrics: CPU and memory utilization of a service over the last hour, with current, average, peak and low values.
-- Task history: running tasks and up to 50 stopped ones, with a summary and the reason each task stopped. Enter on a row opens the failure analysis for that task, which recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so).
+- Task history: running tasks and up to 50 stopped ones, all shown, newest first by stop time, with a summary. Open it from the service screen (also when the service has no tasks) or from a task. Enter on a row opens the failure details: the analysis, the ECS stop code and stop reason, and the failed containers. The analysis recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so).
 - Task definition comparison: pick another revision of the task's family and see what changed: images, CPU and memory, environment variables, secret references (names only), ports, commands, entry points and volume mounts.
 
 ```text
@@ -79,7 +80,6 @@ Memory: Current:  62.3%  |  Avg:  56.1%  |  Peak:  85.0%  |  Low:  50.0%
 ```
 
 ```text
-Showing 4 of 4 fetched tasks.
 Stopped task history fetch is capped at 50 tasks.
     Status         Task ID      Revision Created     Status Details
 > ✓ RUNNING        running-task v6       01/15 12:00 Task is currently running
@@ -147,9 +147,9 @@ The result names the service or task and shows above the footer, also when you h
   Actions
   [e] Show service events
   [m] Show metrics
-  [o] Open in AWS console
-  [f] Forc┌ Confirm ─────────────────────────────────────────────────┐
-          │Force new deployment                                      │
+  [h] Show task history and failures
+  [o] Open┌ Confirm ─────────────────────────────────────────────────┐
+  [f] Forc│Force new deployment                                      │
           │Target:  web-api in cluster production                    │
           │Account: 123456789012                                     │
           │Region:  eu-west-1                                        │
@@ -196,6 +196,7 @@ Action keys, shown in brackets in the lists:
 | Cluster             | `o`        | Open in AWS console                              |
 | Service             | `e`        | Show service events                              |
 | Service             | `m`        | Show metrics                                     |
+| Service             | `h`        | Show task history and failures                   |
 | Service             | `o`        | Open in AWS console                              |
 | Service             | `f`        | Force new deployment                             |
 | Task                | `d`        | Show task details as scrollable text             |
