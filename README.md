@@ -43,16 +43,22 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 - Open in AWS console: from a cluster, service or task, open the matching console page in your browser.
 
 ```text
+  Services (4)
 > ✓ web-api (3/3)
   ▲ worker (1/2)
   ✗ cron (5/3)
   ● batch (2/2)
+
+  Actions
   [o] Open in AWS console
 ```
 
 ```text
+  Tasks (2)
 > ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
   ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+
+  Actions
   [e] Show service events
   [m] Show metrics
   [o] Open in AWS console
@@ -80,7 +86,6 @@ Stopped task history fetch is capped at 50 tasks.
   ✗ STOPPED        failed-task  v5       01/15 11:30 Container 'web-api' killed
   ✗ STOPPED        scheduler-ta v5       01/15 10:00 Task stopped by service sch
   ✗ STOPPED        undated-task v5       Unknown     Task manually stopped by us
-
 
 Summary: 1 running, 3 stopped/failed
 ```
@@ -135,15 +140,15 @@ Two actions change anything. Both ask for confirmation, and the dialog names the
 The result names the service or task and shows above the footer, also when you have left the screen. The screen reloads after a success.
 
 ```text
+  Tasks (2)
 > ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
   ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+
+  Actions
   [e] Show service events
   [m] Show metrics
   [o] Open in AWS console
-  [f] Force new deployment
-
-
-          ┌ Confirm ─────────────────────────────────────────────────┐
+  [f] Forc┌ Confirm ─────────────────────────────────────────────────┐
           │Force new deployment                                      │
           │Target:  web-api in cluster production                    │
           │Account: 123456789012                                     │

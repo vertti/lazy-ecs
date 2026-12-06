@@ -3,5 +3,8 @@ source: src/screens/cluster.rs
 expression: "render(&mut screen, 80, 10)"
 ---
 / Wo
+  Services (1 of 4)
 > ▲ worker (1/2)
+
+  Actions
   [o] Open in AWS console

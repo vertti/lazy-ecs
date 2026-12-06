@@ -2,8 +2,11 @@
 source: src/screens/service.rs
 expression: "render(&mut screen, 80, 24)"
 ---
+  Tasks (2)
 > ✓ v7 web-api (abc123de) - v1.4 - 22:05:09
   ✗ v6 web-api (fed987cb) - unknown - 22:05:09
+
+  Actions
   [e] Show service events
   [m] Show metrics
   [o] Open in AWS console

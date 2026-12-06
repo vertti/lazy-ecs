@@ -3,8 +3,8 @@ source: src/ui/chrome.rs
 expression: "render(&mut model, 80, 6)"
 ---
 lazy-ecs                                            dev  eu-west-1  123456789012
+  Clusters (2)
 > production
   staging
-
 Opening https://example.com
 enter open  / filter  r reload  ? help  b back  q quit

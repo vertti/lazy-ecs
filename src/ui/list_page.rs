@@ -78,7 +78,7 @@ mod tests {
     use ratatui::text::Line;
 
     use super::*;
-    use crate::ui::menu::Action;
+    use crate::ui::menu::{Action, Heading};
     use crate::ui::testing::{key, render_frame};
 
     fn item(name: &str) -> Item<String> {
@@ -94,7 +94,7 @@ mod tests {
             label: "Open",
             value: "open".to_owned(),
         };
-        ListPage::new(Menu::new("Nothing", vec![open]))
+        ListPage::new(Menu::new(Heading::Counted("Things"), "Nothing", vec![open]))
     }
 
     fn ready() -> ListPage<String> {
@@ -212,6 +212,6 @@ mod tests {
         page.failed("boom".to_owned());
         assert_eq!(draw(&mut page), "boom\nPress r to retry\n\n");
         page.ready(vec![item("alpha")]);
-        assert_eq!(draw(&mut page), "> alpha\n  [o] Open\n\n");
+        assert_eq!(draw(&mut page), "  Things (1)\n> alpha\n\n  Actions");
     }
 }

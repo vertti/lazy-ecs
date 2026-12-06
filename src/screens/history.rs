@@ -13,7 +13,7 @@ use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Item, Menu};
+use crate::ui::menu::{Heading, Item, Menu};
 use crate::ui::tabs::expand_tabs;
 use crate::ui::theme;
 
@@ -41,6 +41,7 @@ impl HistoryScreen {
             cluster,
             service,
             page: ListPage::new(Menu::new(
+                Heading::Plain(&history_header()),
                 "No task history found for this service",
                 Vec::new(),
             )),
@@ -88,6 +89,13 @@ impl HistoryScreen {
             failure_lines(&view),
         )))
     }
+}
+
+fn history_header() -> String {
+    format!(
+        "  {}Status Details",
+        columns("Status", "Task ID", "Revision", "Created")
+    )
 }
 
 fn columns(status: &str, task_id: &str, revision: &str, created: &str) -> String {
@@ -138,13 +146,6 @@ fn top_lines(shown: usize, fetched: usize) -> Vec<Line<'static>> {
         Line::styled(
             format!("Stopped task history fetch is capped at {STOPPED_LIMIT} tasks."),
             theme::DIM,
-        ),
-        Line::styled(
-            format!(
-                "    {}Status Details",
-                columns("Status", "Task ID", "Revision", "Created")
-            ),
-            theme::HEADER,
         ),
     ]
 }
@@ -249,7 +250,7 @@ impl Screen for HistoryScreen {
         };
         let rows = u16::try_from(self.recent.len().saturating_add(2)).unwrap_or(u16::MAX);
         let [top, list, bottom] = Layout::vertical([
-            Constraint::Length(3),
+            Constraint::Length(2),
             Constraint::Max(rows),
             Constraint::Length(1),
         ])
@@ -597,7 +598,6 @@ mod tests {
             [
                 "Showing 2 of 7 fetched tasks.",
                 "Stopped task history fetch is capped at 50 tasks.",
-                "    Status         Task ID      Revision Created     Status Details",
             ]
         );
         let summary = HistorySummary {
@@ -795,7 +795,29 @@ mod tests {
     fn empty_snapshots() {
         let mut screen = loaded(Vec::new());
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
-        insta::assert_snapshot!("empty_20x5", render(&mut screen, 20, 5));
+        insta::assert_snapshot!("empty_40x5", render(&mut screen, 40, 5));
+        let tiny = render(&mut screen, 20, 5);
+        assert!(tiny.contains("No task history"), "{tiny}");
+        assert!(!tiny.contains('>'), "{tiny}");
+    }
+
+    fn column_of(shown: &str, word: &str) -> Option<usize> {
+        let line = shown.lines().find(|line| line.contains(word))?;
+        line.split(word).next().map(|before| before.chars().count())
+    }
+
+    #[test]
+    fn the_column_header_lines_up_with_the_rows_and_stays_put_without_rows() {
+        let with_rows = render(&mut loaded(sample()), 80, 24);
+        let without_rows = render(&mut loaded(Vec::new()), 80, 24);
+        let header = column_of(&with_rows, "Status  ");
+        assert!(header.is_some(), "{with_rows}");
+        assert_eq!(header, column_of(&with_rows, "RUNNING"), "{with_rows}");
+        assert_eq!(
+            header,
+            column_of(&without_rows, "Status  "),
+            "{without_rows}"
+        );
     }
 
     #[test]

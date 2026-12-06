@@ -14,6 +14,7 @@ Containers (2):
 app  CPU 256  Memory 512
 registry.example.com/team/app:1.2.3
 sidecar  CPU N/A  Memory 128 (soft)
+  Inspect containers
 > Show logs (tail) for container 'app'
   Show environment variables for 'app'
   Show secrets for 'app'
@@ -24,5 +25,3 @@ sidecar  CPU N/A  Memory 128 (soft)
   Show secrets for 'sidecar'
   Show port mappings for 'sidecar'
   Show volume mounts for 'sidecar'
-  [d] Show task details
-  [h] Show task history and failures

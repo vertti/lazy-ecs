@@ -2,7 +2,7 @@
 source: src/ui/menu.rs
 expression: "render(&mut menu(&[\"alpha\", \"beta\", \"gamma\"]), 20, 5)"
 ---
+  Things (3)
 > alpha
   beta
   gamma
-  [o] Open in AWS co

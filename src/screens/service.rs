@@ -11,7 +11,7 @@ use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, Scre
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Action, Item, Menu};
+use crate::ui::menu::{Action, Heading, Item, Menu};
 use crate::ui::theme::Tone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +48,7 @@ impl ServiceScreen {
             id,
             cluster,
             service,
-            page: ListPage::new(Menu::new(&empty, actions)),
+            page: ListPage::new(Menu::new(Heading::Counted("Tasks"), &empty, actions)),
             tasks: None,
             desired: None,
             confirm: None,
