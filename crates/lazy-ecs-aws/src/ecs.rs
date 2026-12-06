@@ -122,6 +122,10 @@ async fn list_service_names(
         .collect())
 }
 
+fn present(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| !text.is_empty())
+}
+
 fn check_failures(operation: &str, failures: &[Failure]) -> Result<(), AwsError> {
     let mut real = failures
         .iter()
@@ -129,17 +133,15 @@ fn check_failures(operation: &str, failures: &[Failure]) -> Result<(), AwsError>
     let Some(first) = real.next() else {
         return Ok(());
     };
-    let detail = first
-        .detail()
-        .map_or_else(String::new, |detail| format!(" ({detail})"));
+    let detail = present(first.detail()).map_or_else(String::new, |detail| format!(" ({detail})"));
     let more = match real.count() {
         0 => String::new(),
         count => format!(", and {count} more failed"),
     };
     let message = format!(
         "{}: {}{detail}{more}",
-        first.arn().unwrap_or("unknown resource"),
-        first.reason().unwrap_or("no reason given")
+        present(first.arn()).unwrap_or("unknown resource"),
+        present(first.reason()).unwrap_or("no reason given")
     );
     Err(AwsError::new(operation, AwsErrorKind::Service, &message))
 }
@@ -931,6 +933,13 @@ mod tests {
         let failures = [failure("arn-1", None, None)];
         let err = check_failures("DescribeTasks", &failures).unwrap_err();
         assert_eq!(err.message, "arn-1: no reason given");
+    }
+
+    #[test]
+    fn empty_failure_fields_read_as_absent() {
+        let failures = [failure("", Some(""), Some(""))];
+        let err = check_failures("DescribeTasks", &failures).unwrap_err();
+        assert_eq!(err.message, "unknown resource: no reason given");
     }
 
     fn describe_services_failure_rule(reason: &'static str) -> Rule {
