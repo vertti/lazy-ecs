@@ -30,7 +30,7 @@ The AWS ECS web console is confusing to navigate, with multiple clicks through d
 
 ## Features
 
-You move down one level at a time: clusters, services, tasks, containers. Each screen shows a list of the items below it, followed by the actions for the current item. A header shows the profile, region and account. A footer shows the keys that work on the current screen.
+You move down one level at a time: clusters, services, tasks, containers. Each screen shows a list of the items below it, followed by the actions for the current item. A header shows the profile, region and account. A footer shows the keys that work on the current screen. When they do not all fit, `?` lists the rest.
 
 The text blocks below are the screen snapshots that the tests check, at 80 columns.
 

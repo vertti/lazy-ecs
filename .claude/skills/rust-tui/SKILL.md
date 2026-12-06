@@ -80,7 +80,7 @@ A screen does not pop itself. Going back is the app's Esc and `b`.
 
 Reserved keys, never an action shortcut: `q` `b` `r` `j` `k` `/` `?`.
 
-Every action on a screen is both a list entry and a shortcut key. Pass it to `Menu::new` as an `Action { key, label, value }`. The menu lists it after the items, and its key works from any row. Add the key to `hints()` with `chrome::hint("o", "console")`.
+Every action on a screen is both a list entry and a shortcut key. Pass it to `Menu::new` as an `Action { key, label, value }`. The menu lists it after the items, and its key works from any row. Add the key to `hints()` with `chrome::hint("o", "console")`. When the footer is too narrow it drops hints from the end of that list and keeps help, back and quit, so list the keys by how much a user needs them. The `?` overlay shows all of them.
 
 Write actions (force deployment, stop task) open `ui::confirm::Confirm`. The dialog names the target, the account and the region. It defaults to No, and Yes takes Left or Right and then Enter. Give Yes no letter key: a paste can arrive as key presses, and printable text holds no arrow key. Send the request only on `Answer::Yes`, and test that no effect leaves the screen before it.
 
