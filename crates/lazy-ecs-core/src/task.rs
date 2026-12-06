@@ -28,10 +28,10 @@ pub struct TaskContainer {
     pub last_status: Option<String>,
 }
 
-pub const MAX_RECENT_TASKS: usize = 10;
 const LIST_ID_LENGTH: usize = 8;
 const HISTORY_ID_LENGTH: usize = 12;
 const RUNNING: &str = "RUNNING";
+const STOPPED: &str = "STOPPED";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KnownExit {
@@ -82,6 +82,9 @@ pub enum Tone {
 pub enum FailureAnalysis {
     Running,
     Completed,
+    InTransition {
+        status: String,
+    },
     OutOfMemory {
         container: String,
     },
@@ -114,6 +117,10 @@ impl FailureAnalysis {
         match self {
             Self::Running => "Task is currently running".to_owned(),
             Self::Completed => "Task completed successfully".to_owned(),
+            Self::InTransition { status } if status.is_empty() => {
+                "Task status is unknown".to_owned()
+            }
+            Self::InTransition { status } => format!("Task is {status}"),
             Self::OutOfMemory { container } => {
                 format!("Container '{container}' killed due to out of memory (OOM)")
             }
@@ -159,6 +166,7 @@ impl FailureAnalysis {
     pub fn tone(&self) -> Tone {
         match self {
             Self::Running => Tone::Success,
+            Self::InTransition { .. } => Tone::Warning,
             Self::OutOfMemory { .. } | Self::ContainerFailed { .. } | Self::Stopped { .. } => {
                 Tone::Failure
             }
@@ -177,6 +185,7 @@ pub struct TaskListEntry {
     pub revision: String,
     pub short_id: String,
     pub images: Vec<String>,
+    pub status: String,
     pub created: Option<String>,
     pub failure_reason: Option<String>,
 }
@@ -194,6 +203,7 @@ pub struct HistoryRow {
 pub struct HistorySummary {
     pub running: usize,
     pub stopped: usize,
+    pub in_transition: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +220,8 @@ pub struct FailureView {
     pub created: Option<String>,
     pub stopped: Option<String>,
     pub analysis: FailureAnalysis,
+    pub stop_code: Option<String>,
+    pub stopped_reason: Option<String>,
     pub failed_containers: Vec<FailedContainer>,
 }
 
@@ -309,6 +321,7 @@ pub fn task_list_entry(
         revision: extract_task_def_revision(&task.task_definition_arn).to_owned(),
         short_id: extract_task_id(&task.arn, LIST_ID_LENGTH),
         images: image_tags(&task.containers),
+        status: task.last_status.clone(),
         created: formatted(task.created_at, time_zone, format_clock),
         failure_reason: brief_failure_reason(task),
     }
@@ -381,12 +394,18 @@ pub fn failure_analysis(task: &Task) -> FailureAnalysis {
     if task.last_status == RUNNING {
         return FailureAnalysis::Running;
     }
-    match first_failed_container(task) {
-        Some((container, exit_code)) => {
-            analyze_container_failure(&container.name, exit_code, container.reason.as_deref())
-        }
-        None => analyze_task_failure(task.stop_code.as_deref(), task.stopped_reason.as_deref()),
+    if let Some((container, exit_code)) = first_failed_container(task) {
+        return analyze_container_failure(&container.name, exit_code, container.reason.as_deref());
     }
+    let stop_code = task.stop_code.as_deref();
+    let reason = task.stopped_reason.as_deref();
+    if task.last_status != STOPPED && non_empty(stop_code).is_none() && non_empty(reason).is_none()
+    {
+        return FailureAnalysis::InTransition {
+            status: task.last_status.clone(),
+        };
+    }
+    analyze_task_failure(stop_code, reason)
 }
 
 #[must_use]
@@ -408,6 +427,8 @@ pub fn failure_view(task: &Task, time_zone: &TimeZone) -> FailureView {
         created: formatted(task.created_at, time_zone, format_full),
         stopped: formatted(task.stopped_at, time_zone, format_full),
         analysis: failure_analysis(task),
+        stop_code: non_empty(task.stop_code.as_deref()).map(str::to_owned),
+        stopped_reason: non_empty(task.stopped_reason.as_deref()).map(str::to_owned),
         failed_containers: task
             .containers
             .iter()
@@ -422,27 +443,28 @@ pub fn failure_view(task: &Task, time_zone: &TimeZone) -> FailureView {
     }
 }
 
-// A task without a creation time sorts last; Python raises TypeError when it mixes one with timed tasks.
+// A task with neither a stop nor a creation time sorts last.
 #[must_use]
 pub fn recent_history(tasks: &[Task]) -> Vec<&Task> {
     let mut newest_first: Vec<&Task> = tasks.iter().collect();
-    newest_first.sort_by_key(|task| Reverse(task.created_at));
-    newest_first.truncate(MAX_RECENT_TASKS);
+    newest_first.sort_by_key(|task| Reverse(task.stopped_at.or(task.created_at)));
     newest_first
 }
 
 #[must_use]
 pub fn history_summary(recent: &[&Task]) -> HistorySummary {
-    let running = recent
-        .iter()
-        .filter(|task| task.last_status == RUNNING)
-        .count();
+    let count = |status: &str| {
+        recent
+            .iter()
+            .filter(|task| task.last_status == status)
+            .count()
+    };
+    let running = count(RUNNING);
+    let stopped = count(STOPPED);
     HistorySummary {
         running,
-        stopped: recent
-            .iter()
-            .filter(|task| task.last_status != RUNNING)
-            .count(),
+        stopped,
+        in_transition: recent.len().saturating_sub(running.saturating_add(stopped)),
     }
 }
 
@@ -532,6 +554,13 @@ mod tests {
         }
     }
 
+    fn order(tasks: &[Task]) -> Vec<&str> {
+        recent_history(tasks)
+            .iter()
+            .map(|task| task.arn.as_str())
+            .collect()
+    }
+
     #[test]
     fn brief_exit_reasons() {
         let cases = [
@@ -615,6 +644,7 @@ mod tests {
         assert_eq!(entry.family, "web");
         assert_eq!(entry.revision, "5");
         assert_eq!(entry.images, ["latest"]);
+        assert_eq!(entry.status, "STOPPED");
         assert!(!entry.is_desired);
     }
 
@@ -811,6 +841,51 @@ mod tests {
     }
 
     #[test]
+    fn a_task_in_transition_without_a_reason_is_not_completed() {
+        let analysis = failure_analysis(&task("PENDING", Vec::new()));
+        assert_eq!(
+            analysis,
+            FailureAnalysis::InTransition {
+                status: "PENDING".to_owned()
+            }
+        );
+        assert_eq!(analysis.text(), "Task is PENDING");
+        assert_eq!(analysis.tone(), Tone::Warning);
+        assert_eq!(
+            failure_analysis(&task("", Vec::new())).text(),
+            "Task status is unknown"
+        );
+        assert_eq!(
+            failure_analysis(&task("STOPPED", Vec::new())),
+            FailureAnalysis::Completed
+        );
+    }
+
+    #[test]
+    fn a_stopping_task_is_analysed_by_its_reason_whatever_its_status() {
+        let mut stopping = task("DEACTIVATING", Vec::new());
+        stopping.stop_code = Some("ServiceSchedulerInitiated".to_owned());
+        assert_eq!(
+            failure_analysis(&stopping),
+            FailureAnalysis::SchedulerStopped
+        );
+        let mut reason_only = task("PENDING", Vec::new());
+        reason_only.stopped_reason = Some("why".to_owned());
+        assert_eq!(
+            failure_analysis(&reason_only),
+            FailureAnalysis::Stopped {
+                stop_code: None,
+                reason: Some("why".to_owned())
+            }
+        );
+        let failed = task("PENDING", vec![container(Some(1), None)]);
+        assert!(matches!(
+            failure_analysis(&failed),
+            FailureAnalysis::ContainerExit { .. }
+        ));
+    }
+
+    #[test]
     fn failure_analysis_container_failure() {
         let mut failed = stopped(
             Some("TaskFailedToStart"),
@@ -926,22 +1001,39 @@ mod tests {
         );
         assert_eq!(view.task_id, "abc123def456");
         assert_eq!(view.revision, "5");
+        assert_eq!(view.stop_code.as_deref(), Some("UserInitiated"));
+        assert_eq!(view.stopped_reason, None);
     }
 
     #[test]
-    fn recent_history_is_newest_first_stable_and_capped_at_ten() {
+    fn failure_view_keeps_the_task_reason_beside_a_container_exit() {
+        let reason = "Task failed ELB health checks in (target-group arn:x)";
+        let mut health = stopped(Some("ServiceSchedulerInitiated"), Some(reason));
+        health.containers = vec![container(Some(143), None)];
+        let view = failure_view(&health, &TimeZone::UTC);
+        assert_eq!(
+            view.analysis.text(),
+            "Container 'web' gracefully stopped (SIGTERM)"
+        );
+        assert_eq!(view.stop_code.as_deref(), Some("ServiceSchedulerInitiated"));
+        assert_eq!(view.stopped_reason.as_deref(), Some(reason));
+        let empty = failure_view(&stopped(Some(""), Some("")), &TimeZone::UTC);
+        assert_eq!((empty.stop_code, empty.stopped_reason), (None, None));
+    }
+
+    #[test]
+    fn recent_history_is_newest_first_and_stable_on_ties() {
         let tasks = [
             created("old", "STOPPED", Some("2024-01-15T10:01:00Z")),
             created("new", "STOPPED", Some("2024-01-15T10:05:00Z")),
             created("tie-a", "STOPPED", Some("2024-01-15T10:03:00Z")),
             created("tie-b", "STOPPED", Some("2024-01-15T10:03:00Z")),
         ];
-        let order: Vec<&str> = recent_history(&tasks)
-            .iter()
-            .map(|t| t.arn.as_str())
-            .collect();
-        assert_eq!(order, ["new", "tie-a", "tie-b", "old"]);
+        assert_eq!(order(&tasks), ["new", "tie-a", "tie-b", "old"]);
+    }
 
+    #[test]
+    fn recent_history_returns_every_task() {
         let many: Vec<Task> = (0..12)
             .map(|i| {
                 created(
@@ -952,37 +1044,49 @@ mod tests {
             })
             .collect();
         let recent = recent_history(&many);
-        assert_eq!(recent.len(), MAX_RECENT_TASKS);
+        assert_eq!(recent.len(), 12);
         assert_eq!(recent.first().map(|t| t.arn.as_str()), Some("t11"));
-        assert_eq!(recent.last().map(|t| t.arn.as_str()), Some("t02"));
+        assert_eq!(recent.last().map(|t| t.arn.as_str()), Some("t00"));
     }
 
     #[test]
-    fn tasks_without_a_creation_time_sort_last() {
+    fn a_task_created_long_ago_that_stopped_last_sorts_first() {
+        let mut long_lived = created("long-lived", "STOPPED", Some("2024-01-01T00:00:00Z"));
+        long_lived.stopped_at = Some(ts("2024-01-15T10:09:00Z"));
+        let mut quick = created("quick", "STOPPED", Some("2024-01-15T10:05:00Z"));
+        quick.stopped_at = Some(ts("2024-01-15T10:06:00Z"));
+        let running = created("running", "RUNNING", Some("2024-01-15T10:07:00Z"));
+        assert_eq!(
+            order(&[quick, running, long_lived]),
+            ["long-lived", "running", "quick"]
+        );
+    }
+
+    #[test]
+    fn tasks_without_any_time_sort_last() {
         let tasks = [
             created("none", "STOPPED", None),
             created("timed", "STOPPED", Some("2024-01-15T10:01:00Z")),
         ];
-        let order: Vec<&str> = recent_history(&tasks)
-            .iter()
-            .map(|t| t.arn.as_str())
-            .collect();
-        assert_eq!(order, ["timed", "none"]);
+        assert_eq!(order(&tasks), ["timed", "none"]);
     }
 
     #[test]
-    fn history_summary_counts_running_and_the_rest() {
+    fn history_summary_counts_running_stopped_and_in_transition() {
         let tasks = [
             created("a", "RUNNING", None),
             created("b", "STOPPED", None),
             created("c", "PENDING", None),
+            created("d", "DEPROVISIONING", None),
+            created("e", "STOPPED", None),
         ];
         let refs: Vec<&Task> = tasks.iter().collect();
         assert_eq!(
             history_summary(&refs),
             HistorySummary {
                 running: 1,
-                stopped: 2
+                stopped: 2,
+                in_transition: 2
             }
         );
     }

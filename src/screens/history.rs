@@ -19,9 +19,10 @@ use crate::ui::theme;
 
 const STOPPED_LIMIT: usize = 50;
 const RUNNING: &str = "RUNNING";
+const STOPPED: &str = "STOPPED";
 
 struct Overview {
-    top: Vec<Line<'static>>,
+    cap: Line<'static>,
     summary: Line<'static>,
 }
 
@@ -72,7 +73,7 @@ impl HistoryScreen {
             .map(|task| history_item(task, &history_row(task, &ctx.time_zone)))
             .collect();
         self.overview = (!self.recent.is_empty()).then(|| Overview {
-            top: top_lines(self.recent.len(), fetched.len()),
+            cap: cap_line(),
             summary: summary_line(&history_summary(&refs)),
         });
         self.page.ready(items);
@@ -111,10 +112,10 @@ const fn theme_tone(tone: task::Tone) -> theme::Tone {
 }
 
 fn history_item(task: &Task, row: &HistoryRow) -> Item<String> {
-    let symbol = if row.last_status == RUNNING {
-        theme::Tone::Healthy
-    } else {
-        theme::Tone::Failure
+    let symbol = match row.last_status.as_str() {
+        RUNNING => theme::Tone::Healthy,
+        STOPPED => theme::Tone::Failure,
+        _ => theme::Tone::Warning,
     };
     let revision = format!("v{}", row.revision);
     let created = row.created.as_deref().unwrap_or("Unknown");
@@ -137,23 +138,22 @@ fn history_item(task: &Task, row: &HistoryRow) -> Item<String> {
     }
 }
 
-fn top_lines(shown: usize, fetched: usize) -> Vec<Line<'static>> {
-    vec![
-        Line::styled(
-            format!("Showing {shown} of {fetched} fetched tasks."),
-            theme::DIM,
-        ),
-        Line::styled(
-            format!("Stopped task history fetch is capped at {STOPPED_LIMIT} tasks."),
-            theme::DIM,
-        ),
-    ]
+fn cap_line() -> Line<'static> {
+    Line::styled(
+        format!("Stopped task history fetch is capped at {STOPPED_LIMIT} tasks."),
+        theme::DIM,
+    )
 }
 
 fn summary_line(summary: &HistorySummary) -> Line<'static> {
+    let transition = if summary.in_transition > 0 {
+        format!(", {} in transition", summary.in_transition)
+    } else {
+        String::new()
+    };
     Line::styled(
         format!(
-            "Summary: {} running, {} stopped/failed",
+            "Summary: {} running{transition}, {} stopped/failed",
             summary.running, summary.stopped
         ),
         theme::DIM,
@@ -179,6 +179,12 @@ fn failure_lines(view: &FailureView) -> Vec<Line<'static>> {
     }
     lines.push(Line::raw(""));
     lines.extend(text_lines(&view.analysis.text(), Style::new()));
+    if let Some(code) = &view.stop_code {
+        lines.extend(text_lines(&format!("Stop code: {code}"), Style::new()));
+    }
+    if let Some(reason) = &view.stopped_reason {
+        lines.extend(text_lines(&format!("Stop reason: {reason}"), Style::new()));
+    }
     if !view.failed_containers.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::styled("Container Details:", theme::STATUS));
@@ -250,13 +256,13 @@ impl Screen for HistoryScreen {
         };
         let rows = u16::try_from(self.recent.len().saturating_add(2)).unwrap_or(u16::MAX);
         let [top, list, bottom] = Layout::vertical([
-            Constraint::Length(2),
+            Constraint::Length(1),
             Constraint::Max(rows),
             Constraint::Length(1),
         ])
         .flex(Flex::Start)
         .areas(area);
-        frame.render_widget(Paragraph::new(overview.top.clone()), top);
+        frame.render_widget(Paragraph::new(overview.cap.clone()), top);
         self.page.draw(frame, list);
         frame.render_widget(Paragraph::new(overview.summary.clone()), bottom);
     }
@@ -323,6 +329,10 @@ mod tests {
         let mut task = task("scheduler-task", "STOPPED", Some("2024-01-15T10:00:00Z"));
         task.stop_code = Some("ServiceSchedulerInitiated".to_owned());
         task
+    }
+
+    fn pending() -> Task {
+        task("pending-task", "PENDING", Some("2024-01-15T11:45:00Z"))
     }
 
     fn undated() -> Task {
@@ -413,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_ten_newest_tasks_are_shown() {
+    fn every_fetched_task_is_shown() {
         let many: Vec<Task> = (0..12)
             .map(|n| {
                 task(
@@ -424,15 +434,11 @@ mod tests {
             })
             .collect();
         let mut screen = loaded(many);
-        assert_eq!(screen.recent.len(), 10);
-        assert_eq!(
-            screen.overview.as_ref().map(|o| texts(&o.top)[0].clone()),
-            Some("Showing 10 of 12 fetched tasks.".to_owned())
-        );
+        assert_eq!(screen.recent.len(), 12);
         press(&mut screen, KeyCode::End);
         assert_eq!(
             pushed_title(press(&mut screen, KeyCode::Enter)),
-            Some("task-02".to_owned())
+            Some("task-00".to_owned())
         );
     }
 
@@ -554,6 +560,10 @@ mod tests {
                 undated(),
                 "✗ STOPPED        undated-task v5       Unknown     Task manually stopped by user",
             ),
+            (
+                pending(),
+                "▲ PENDING        pending-task v5       01/15 11:45 Task is PENDING",
+            ),
         ];
         for (task, expected) in cases {
             let item = history_item(&task, &history_row(&task, &tz));
@@ -569,6 +579,7 @@ mod tests {
             (running(), theme::Tone::Healthy, theme::Tone::Healthy),
             (failed(), theme::Tone::Failure, theme::Tone::Failure),
             (scheduler(), theme::Tone::Failure, theme::Tone::Warning),
+            (pending(), theme::Tone::Warning, theme::Tone::Warning),
         ];
         for (task, symbol, details) in cases {
             let item = history_item(&task, &history_row(&task, &tz));
@@ -592,32 +603,38 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_lines_match_the_python_texts() {
+    fn the_overview_lines_say_the_fetch_cap_and_the_counts() {
         assert_eq!(
-            texts(&top_lines(2, 7)),
-            [
-                "Showing 2 of 7 fetched tasks.",
-                "Stopped task history fetch is capped at 50 tasks.",
-            ]
+            cap_line().to_string(),
+            "Stopped task history fetch is capped at 50 tasks."
         );
         let summary = HistorySummary {
-            running: 1,
-            stopped: 3,
+            running: 2,
+            stopped: 7,
+            in_transition: 0,
         };
         assert_eq!(
             summary_line(&summary).to_string(),
-            "Summary: 1 running, 3 stopped/failed"
+            "Summary: 2 running, 7 stopped/failed"
+        );
+        let with_transition = HistorySummary {
+            in_transition: 1,
+            ..summary
+        };
+        assert_eq!(
+            summary_line(&with_transition).to_string(),
+            "Summary: 2 running, 1 in transition, 7 stopped/failed"
         );
     }
 
     #[test]
-    fn the_overview_counts_the_shown_tasks() {
-        let screen = loaded(sample());
-        let overview = screen.overview.expect("overview");
-        assert_eq!(texts(&overview.top)[0], "Showing 4 of 4 fetched tasks.");
+    fn the_overview_counts_every_task() {
+        let mut tasks = sample();
+        tasks.push(pending());
+        let overview = loaded(tasks).overview.expect("overview");
         assert_eq!(
             overview.summary.to_string(),
-            "Summary: 1 running, 3 stopped/failed"
+            "Summary: 1 running, 1 in transition, 3 stopped/failed"
         );
     }
 
@@ -632,6 +649,8 @@ mod tests {
                 "Stopped: 2024-01-15 11:35:00 +00:00",
                 "",
                 "Container 'web-api' killed due to out of memory (OOM)",
+                "Stop code: TaskFailedToStart",
+                "Stop reason: Essential container in task exited",
                 "",
                 "Container Details:",
                 "  • web-api: exit code 137",
@@ -649,8 +668,47 @@ mod tests {
                 "Task: undated-task (v5)",
                 "",
                 "Task manually stopped by user",
+                "Stop code: UserInitiated",
             ]
         );
+    }
+
+    #[test]
+    fn failure_lines_show_the_health_check_reason_beside_the_container_exit() {
+        let mut task = scheduler();
+        task.stopped_reason =
+            Some("Task failed ELB health checks in (target-group arn:aws:tg/web)".to_owned());
+        task.containers = vec![container(Some(143), None)];
+        let lines = texts(&failure_lines(&view_of(&task)));
+        assert_eq!(
+            lines[4..],
+            [
+                "Container 'web-api' gracefully stopped (SIGTERM)",
+                "Stop code: ServiceSchedulerInitiated",
+                "Stop reason: Task failed ELB health checks in (target-group arn:aws:tg/web)",
+                "",
+                "Container Details:",
+                "  • web-api: exit code 143",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pending_task_detail_says_the_status_and_has_no_stop_lines() {
+        let lines = texts(&failure_lines(&view_of(&pending())));
+        assert_eq!(lines[lines.len() - 1], "Task is PENDING");
+        assert!(lines.iter().all(|line| !line.starts_with("Stop ")));
+    }
+
+    #[test]
+    fn a_long_multi_line_stop_reason_stays_readable() {
+        let mut task = scheduler();
+        task.stopped_reason = Some(format!("{}\n\tsecond line", "word ".repeat(30)));
+        let lines = texts(&failure_lines(&view_of(&task)));
+        assert!(lines.iter().any(|line| line == "        second line"));
+        let detail = pushed_detail(task);
+        assert!(detail.contains("Stop reason: word word"), "{detail}");
+        assert!(detail.contains("        second line"), "{detail}");
     }
 
     #[test]
@@ -700,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_summary_and_detail_use_the_context_zone_and_the_shown_tasks() {
+    fn rows_summary_and_detail_use_the_context_zone() {
         let ctx = Context {
             time_zone: TimeZone::get("America/New_York").expect("zone"),
             ..test_context()
@@ -737,16 +795,15 @@ mod tests {
         screen.on_response(Response::TaskHistory(Ok(tasks)), &ctx);
 
         let list = render(&mut screen, 100, 24);
-        assert!(list.contains("Showing 10 of 12 fetched tasks."), "{list}");
         assert!(
-            list.contains("Summary: 8 running, 2 stopped/failed"),
+            list.contains("Summary: 10 running, 1 in transition, 1 stopped/failed"),
             "{list}"
         );
         let pending = list
             .lines()
             .find(|line| line.contains("PENDING"))
             .expect("row");
-        assert!(pending.contains("✗ PENDING"), "{pending}");
+        assert!(pending.contains("▲ PENDING"), "{pending}");
         assert!(pending.contains("01/15 06:30"), "{pending}");
 
         let Nav::Push(mut detail) = screen.on_key(key(KeyCode::Enter), &ctx).nav else {

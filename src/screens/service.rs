@@ -5,6 +5,7 @@ use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
+use super::history::HistoryScreen;
 use super::task::TaskScreen;
 use super::{events, metrics};
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
@@ -19,6 +20,7 @@ enum Choice {
     Task(String),
     Events,
     Metrics,
+    History,
     OpenConsole,
     ForceDeployment,
 }
@@ -41,6 +43,7 @@ impl ServiceScreen {
         let actions = vec![
             action('e', "Show service events", Choice::Events),
             action('m', "Show metrics", Choice::Metrics),
+            action('h', "Show task history and failures", Choice::History),
             action('o', "Open in AWS console", Choice::OpenConsole),
             action('f', "Force new deployment", Choice::ForceDeployment),
         ];
@@ -119,6 +122,11 @@ impl ServiceScreen {
                 self.cluster.clone(),
                 self.service.clone(),
             ))),
+            Choice::History => Outcome::push(Box::new(HistoryScreen::new(
+                ScreenId::next(),
+                self.cluster.clone(),
+                self.service.clone(),
+            ))),
             Choice::OpenConsole => Outcome::effects(vec![Effect::OpenUrl(
                 console_url::build_service_url(&ctx.region, &self.cluster, &self.service),
             )]),
@@ -166,6 +174,10 @@ fn task_item(entry: TaskListEntry) -> Item<Choice> {
         " v{} {} ({}) - {images} - {created}",
         entry.revision, entry.family, entry.short_id
     );
+    if !entry.status.is_empty() && entry.status != "RUNNING" {
+        text.push_str(" - ");
+        text.push_str(&entry.status);
+    }
     if let Some(reason) = &entry.failure_reason {
         text.push_str(" - ");
         text.push_str(reason);
@@ -191,6 +203,7 @@ impl Screen for ServiceScreen {
             hint("/", "filter"),
             hint("e", "events"),
             hint("m", "metrics"),
+            hint("h", "history"),
             hint("o", "console"),
             hint("f", "deploy"),
             hint("r", "reload"),
@@ -447,7 +460,27 @@ mod tests {
         ));
         assert_eq!(
             item.label.to_string(),
-            "✓ v7 web-api (abc123de) - v1 - 22:05:09 - SIGKILL"
+            "✓ v7 web-api (abc123de) - v1 - 22:05:09 - STOPPED - SIGKILL"
+        );
+    }
+
+    #[test]
+    fn a_pending_task_label_names_its_status_before_any_failure_reason() {
+        let zone = test_context().time_zone;
+        let mut pending = task("abc123def4567890", CURRENT, Some("app:v1"));
+        pending.last_status = "PENDING".to_owned();
+        let item = task_item(task_list_entry(&pending, Some(CURRENT), &zone));
+        assert_eq!(
+            item.label.to_string(),
+            "✓ v7 web-api (abc123de) - v1 - 22:05:09 - PENDING"
+        );
+        let mut stopped = pending;
+        stopped.last_status = "STOPPED".to_owned();
+        stopped.stop_code = Some("ServiceSchedulerInitiated".to_owned());
+        let item = task_item(task_list_entry(&stopped, Some(CURRENT), &zone));
+        assert_eq!(
+            item.label.to_string(),
+            "✓ v7 web-api (abc123de) - v1 - 22:05:09 - STOPPED - scheduler stopped"
         );
     }
 
@@ -561,6 +594,15 @@ mod tests {
             pushed_title(press(&mut screen, KeyCode::Char('m'))),
             Some("Metrics".to_owned())
         );
+    }
+
+    #[test]
+    fn h_pushes_the_history_screen_with_or_without_tasks() {
+        for tasks in [tasks(), Vec::new()] {
+            let mut screen = loaded(tasks);
+            let outcome = press(&mut screen, KeyCode::Char('h'));
+            assert_eq!(pushed_title(outcome), Some("History".to_owned()));
+        }
     }
 
     #[test]
@@ -816,6 +858,20 @@ mod tests {
         let mut screen = loaded(tasks());
         insta::assert_snapshot!("ready_80x24", render(&mut screen, 80, 24));
         insta::assert_snapshot!("ready_20x5", render(&mut screen, 20, 5));
+    }
+
+    #[test]
+    fn a_pending_task_row_names_its_status() {
+        let mut pending = task("0011223344556677", CURRENT, Some("app:v1"));
+        pending.last_status = "PENDING".to_owned();
+        let mut all = tasks();
+        all.push(pending);
+        let text = render(&mut loaded(all), 80, 24);
+        let row = text.lines().find(|line| line.contains("(00112233)"));
+        assert!(
+            row.is_some_and(|row| row.trim_end().ends_with("- PENDING")),
+            "{text}"
+        );
     }
 
     #[test]

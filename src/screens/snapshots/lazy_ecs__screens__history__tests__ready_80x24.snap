@@ -2,7 +2,6 @@
 source: src/screens/history.rs
 expression: "render(&mut screen, 80, 24)"
 ---
-Showing 4 of 4 fetched tasks.
 Stopped task history fetch is capped at 50 tasks.
     Status         Task ID      Revision Created     Status Details
 > ✓ RUNNING        running-task v6       01/15 12:00 Task is currently running

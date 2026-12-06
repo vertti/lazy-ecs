@@ -168,7 +168,7 @@ Every level uses one pattern: a list of the child resources followed by the acti
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------- |
 | Clusters                                                        | cluster names                                                                       | `select_cluster`                               |
 | Cluster                                                         | services with health and counts, then "Open in AWS console"                         | `select_cluster_action` + `select_service`     |
-| Service                                                         | tasks, then events, metrics, console, force deployment                              | `select_service_action`                        |
+| Service                                                         | tasks, then events, metrics, history, console, force deployment                     | `select_service_action`                        |
 | Task                                                            | details panel, then history, compare, console, stop, and five actions per container | `display_task_details` + `select_task_feature` |
 | Events, Metrics, History, Compare, Env, Secrets, Ports, Volumes | scrollable read-only views                                                          | the `show_*` and `display_*` printers          |
 | Logs                                                            | recent events, live tail, filter input                                              | `show_logs_live_tail`                          |
@@ -364,7 +364,7 @@ Three of these catch bugs this app is prone to. `arithmetic_side_effects` catche
 | binary          | `--version`, `--help`, and the no-region and no-credentials messages, run with a scrubbed environment.                                                                                                                                                                                                                        |
 | manual          | Drive the real binary in a terminal against a local moto server, as CLAUDE.md describes. Write actions run only against moto.                                                                                                                                                                                                 |
 
-The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. The case files are a frozen record of what the Python app did. The scripts that recorded them went away with the Python code.
+The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. The case files are a frozen record of what the Python app did; a case changed on purpose after 1.0.0 holds the new expected value. The scripts that recorded them went away with the Python code.
 
 ## Tooling and CI
 

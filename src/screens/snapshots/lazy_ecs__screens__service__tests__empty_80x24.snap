@@ -8,5 +8,6 @@ expression: "render(&mut screen, 80, 24)"
   Actions
 > [e] Show service events
   [m] Show metrics
+  [h] Show task history and failures
   [o] Open in AWS console
   [f] Force new deployment
