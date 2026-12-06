@@ -201,12 +201,12 @@ impl Screen for ServiceScreen {
         vec![
             hint("enter", "open"),
             hint("/", "filter"),
+            hint("r", "reload"),
             hint("e", "events"),
             hint("m", "metrics"),
             hint("h", "history"),
             hint("o", "console"),
             hint("f", "deploy"),
-            hint("r", "reload"),
         ]
     }
 
@@ -851,6 +851,12 @@ mod tests {
         let mut screen = loaded(Vec::new());
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
         insta::assert_snapshot!("empty_20x5", render(&mut screen, 20, 5));
+    }
+
+    #[test]
+    fn reload_stays_in_an_80_column_footer() {
+        let hints = crate::ui::chrome::footer_hints(loaded(Vec::new()).hints(), 80);
+        assert!(hints.contains(&hint("r", "reload")), "{hints:?}");
     }
 
     #[test]

@@ -347,12 +347,12 @@ impl Screen for TaskScreen {
     fn hints(&self) -> Vec<Hint> {
         vec![
             hint("enter", "open"),
+            hint("r", "reload"),
             hint("d", "details"),
             hint("h", "history"),
             hint("c", "compare"),
             hint("o", "console"),
             hint("s", "stop"),
-            hint("r", "reload"),
         ]
     }
 
@@ -1198,6 +1198,12 @@ mod tests {
         let mut screen = loaded_with(definition(Vec::new()), "arn:other:2");
         insta::assert_snapshot!("empty_80x24", render(&mut screen, 80, 24));
         insta::assert_snapshot!("empty_20x5", render(&mut screen, 20, 5));
+    }
+
+    #[test]
+    fn reload_stays_in_an_80_column_footer() {
+        let hints = crate::ui::chrome::footer_hints(loaded().hints(), 80);
+        assert!(hints.contains(&hint("r", "reload")), "{hints:?}");
     }
 
     #[test]

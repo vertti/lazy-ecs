@@ -138,7 +138,7 @@ fn hints_width(hints: &[Hint]) -> usize {
     hint_spans(hints).iter().map(Span::width).sum()
 }
 
-fn footer_hints(mut screen: Vec<Hint>, width: u16) -> Vec<Hint> {
+pub(crate) fn footer_hints(mut screen: Vec<Hint>, width: u16) -> Vec<Hint> {
     // The two spaces after the last hint may hang off the edge.
     let room = usize::from(width)
         .saturating_add(2)
