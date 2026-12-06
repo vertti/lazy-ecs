@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use aws_sdk_ecs::types::{DesiredStatus, SortOrder};
+use aws_sdk_ecs::types::{DesiredStatus, Failure, SortOrder};
 use futures_util::future::{try_join, try_join_all};
 use lazy_ecs_core::arn::{Cluster, extract_name_from_arn, extract_task_def_revision};
 use lazy_ecs_core::service::Service;
@@ -122,6 +122,28 @@ async fn list_service_names(
         .collect())
 }
 
+fn check_failures(operation: &str, failures: &[Failure]) -> Result<(), AwsError> {
+    let mut real = failures
+        .iter()
+        .filter(|failure| failure.reason() != Some("MISSING"));
+    let Some(first) = real.next() else {
+        return Ok(());
+    };
+    let detail = first
+        .detail()
+        .map_or_else(String::new, |detail| format!(" ({detail})"));
+    let more = match real.count() {
+        0 => String::new(),
+        count => format!(", and {count} more failed"),
+    };
+    let message = format!(
+        "{}: {}{detail}{more}",
+        first.arn().unwrap_or("unknown resource"),
+        first.reason().unwrap_or("no reason given")
+    );
+    Err(AwsError::new(operation, AwsErrorKind::Service, &message))
+}
+
 async fn describe_services_batch(
     client: &aws_sdk_ecs::Client,
     cluster: &str,
@@ -134,6 +156,7 @@ async fn describe_services_batch(
         .send()
         .await
         .map_err(|err| error::from_sdk("DescribeServices", err))?;
+    check_failures("DescribeServices", output.failures())?;
     Ok(output.services().iter().map(ecs_convert::service).collect())
 }
 
@@ -172,6 +195,7 @@ async fn describe_tasks_batch(
         .send()
         .await
         .map_err(|err| error::from_sdk("DescribeTasks", err))?;
+    check_failures("DescribeTasks", output.failures())?;
     Ok(output.tasks().iter().map(ecs_convert::task).collect())
 }
 
@@ -848,6 +872,175 @@ mod tests {
             .await
             .unwrap_err();
         assert_denied(&err, "DescribeTaskDefinition");
+    }
+
+    fn failure(arn: &str, reason: Option<&str>, detail: Option<&str>) -> Failure {
+        Failure::builder()
+            .arn(arn)
+            .set_reason(reason.map(str::to_owned))
+            .set_detail(detail.map(str::to_owned))
+            .build()
+    }
+
+    #[test]
+    fn no_failures_is_ok() {
+        assert_eq!(check_failures("DescribeTasks", &[]), Ok(()));
+    }
+
+    #[test]
+    fn missing_failures_are_ignored() {
+        let failures = [failure("a", Some("MISSING"), None)];
+        assert_eq!(check_failures("DescribeTasks", &failures), Ok(()));
+    }
+
+    #[test]
+    fn a_failure_names_its_resource_and_reason() {
+        let failures = [failure("arn-1", Some("RESOURCE_NOT_READY"), None)];
+        let err = check_failures("DescribeTasks", &failures).unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::Service);
+        assert_eq!(err.operation, "DescribeTasks");
+        assert_eq!(err.message, "arn-1: RESOURCE_NOT_READY");
+    }
+
+    #[test]
+    fn a_failure_includes_its_detail() {
+        let failures = [failure(
+            "arn-1",
+            Some("RESOURCE_NOT_READY"),
+            Some("try later"),
+        )];
+        let err = check_failures("DescribeServices", &failures).unwrap_err();
+        assert_eq!(err.operation, "DescribeServices");
+        assert_eq!(err.message, "arn-1: RESOURCE_NOT_READY (try later)");
+    }
+
+    #[test]
+    fn several_failures_report_the_first_and_count_the_rest() {
+        let failures = [
+            failure("arn-1", Some("MISSING"), None),
+            failure("arn-2", Some("A"), None),
+            failure("arn-3", Some("B"), None),
+            failure("arn-4", Some("C"), None),
+        ];
+        let err = check_failures("DescribeTasks", &failures).unwrap_err();
+        assert_eq!(err.message, "arn-2: A, and 2 more failed");
+    }
+
+    #[test]
+    fn a_failure_without_a_reason_is_not_missing() {
+        let failures = [failure("arn-1", None, None)];
+        let err = check_failures("DescribeTasks", &failures).unwrap_err();
+        assert_eq!(err.message, "arn-1: no reason given");
+    }
+
+    fn describe_services_failure_rule(reason: &'static str) -> Rule {
+        mock!(Client::describe_services).then_output(move || {
+            DescribeServicesOutput::builder()
+                .services(SdkService::builder().service_name("web").build())
+                .failures(failure("arn-x", Some(reason), None))
+                .build()
+        })
+    }
+
+    fn describe_tasks_failure_rule(reason: &'static str) -> Rule {
+        mock!(Client::describe_tasks).then_output(move || {
+            DescribeTasksOutput::builder()
+                .tasks(sdk_task(&task_arn(1)))
+                .failures(failure("arn-x", Some(reason), None))
+                .build()
+        })
+    }
+
+    #[tokio::test]
+    async fn services_with_a_describe_failure_are_an_error() {
+        let list = list_services_rule(vec![vec![service_arn("web")]]);
+        let describe = describe_services_failure_rule("OTHER");
+        let err = fetch_services(&client(&[&list, &describe]), "c")
+            .await
+            .unwrap_err();
+        assert_eq!(err.operation, "DescribeServices");
+        assert_eq!(err.message, "arn-x: OTHER");
+    }
+
+    #[tokio::test]
+    async fn service_with_a_describe_failure_is_an_error() {
+        let rule = describe_services_failure_rule("OTHER");
+        let err = fetch_service(&client(&[&rule]), "c", "web")
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::Service);
+    }
+
+    #[tokio::test]
+    async fn service_reported_missing_is_none() {
+        let rule = mock!(Client::describe_services).then_output(|| {
+            DescribeServicesOutput::builder()
+                .failures(failure("arn-x", Some("MISSING"), None))
+                .build()
+        });
+        let found = fetch_service(&client(&[&rule]), "c", "gone").await.unwrap();
+        assert_eq!(found, None);
+    }
+
+    #[tokio::test]
+    async fn services_reported_missing_are_dropped() {
+        let list = list_services_rule(vec![vec![service_arn("web")]]);
+        let describe = mock!(Client::describe_services).then_output(|| {
+            DescribeServicesOutput::builder()
+                .failures(failure("arn-x", Some("MISSING"), None))
+                .build()
+        });
+        let found = fetch_services(&client(&[&list, &describe]), "c")
+            .await
+            .unwrap();
+        assert_eq!(found, vec![]);
+    }
+
+    #[tokio::test]
+    async fn tasks_with_a_describe_failure_are_an_error() {
+        let list = list_tasks_rule(None, vec![vec![task_arn(1)]]);
+        let describe = describe_tasks_failure_rule("OTHER");
+        let err = fetch_tasks(&client(&[&list, &describe]), "c", "web")
+            .await
+            .unwrap_err();
+        assert_eq!(err.operation, "DescribeTasks");
+        assert_eq!(err.message, "arn-x: OTHER");
+    }
+
+    #[tokio::test]
+    async fn task_with_definition_with_a_describe_failure_is_an_error() {
+        let describe = describe_tasks_failure_rule("OTHER");
+        let err = fetch_task_with_definition(&client(&[&describe]), "c", &task_arn(1))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::Service);
+    }
+
+    #[tokio::test]
+    async fn tasks_reported_missing_are_dropped() {
+        let list = list_tasks_rule(None, vec![vec![task_arn(1)]]);
+        let describe = mock!(Client::describe_tasks).then_output(|| {
+            DescribeTasksOutput::builder()
+                .failures(failure(&task_arn(1), Some("MISSING"), None))
+                .build()
+        });
+        let found = fetch_tasks(&client(&[&list, &describe]), "c", "web")
+            .await
+            .unwrap();
+        assert_eq!(found, vec![]);
+    }
+
+    #[tokio::test]
+    async fn task_with_definition_reported_missing_is_none() {
+        let describe = mock!(Client::describe_tasks).then_output(|| {
+            DescribeTasksOutput::builder()
+                .failures(failure("arn-x", Some("MISSING"), None))
+                .build()
+        });
+        let found = fetch_task_with_definition(&client(&[&describe]), "c", "gone")
+            .await
+            .unwrap();
+        assert_eq!(found, None);
     }
 
     fn list_definitions_rule(arns: Vec<String>) -> Rule {

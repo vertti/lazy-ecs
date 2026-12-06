@@ -295,7 +295,7 @@ impl Aws {
 
 `AwsError` carries the operation name, a kind (`Credentials`, `ExpiredToken`, `AccessDenied`, `NotFound`, `Throttled`, `Network`, `Service`) and a message in the `Code: message` form Python shows today. Screens branch on the kind and print the message. The type and its kind enum are defined in `lazy-ecs-core`, because screens have to match on them and may not name the AWS crate. `lazy-ecs-aws` re-exports them and owns `error::from_sdk(operation, err)`, the one function that builds an `AwsError` from an SDK error. It is a free function because an inherent method would have to live in core.
 
-Batch limits live here and nowhere else: `describe_services` takes 10 names, `describe_tasks` takes 100 ARNs. Batches run concurrently. Lists use the SDK paginators. Retries stay at the SDK standard mode with 3 attempts.
+Batch limits live here and nowhere else: `describe_services` takes 10 names, `describe_tasks` takes 100 ARNs. Batches run concurrently. A Describe response's `failures` must be read: `MISSING` means not found, anything else is an error. Lists use the SDK paginators. Retries stay at the SDK standard mode with 3 attempts.
 
 ## Dependencies
 
