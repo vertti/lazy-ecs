@@ -616,19 +616,27 @@ mod tests {
     }
 
     #[test]
-    fn yes_sends_the_force_deployment_request() {
+    fn choosing_yes_sends_the_force_deployment_request() {
         let mut screen = confirming();
-        let outcome = press(&mut screen, KeyCode::Char('y'));
+        assert_eq!(press(&mut screen, KeyCode::Left).effects, Vec::new());
+        let outcome = press(&mut screen, KeyCode::Enter);
         assert_eq!(outcome.effects, vec![deploy_request(&screen)]);
         assert!(!screen.wants_text_input());
     }
 
     #[test]
-    fn moving_focus_to_yes_then_enter_sends_the_request() {
+    fn text_arriving_as_key_presses_never_deploys() {
         let mut screen = confirming();
-        assert_eq!(press(&mut screen, KeyCode::Tab).effects, Vec::new());
-        let outcome = press(&mut screen, KeyCode::Enter);
-        assert_eq!(outcome.effects, vec![deploy_request(&screen)]);
+        for code in [
+            KeyCode::Char('y'),
+            KeyCode::Tab,
+            KeyCode::Char('l'),
+            KeyCode::Char('h'),
+            KeyCode::Enter,
+        ] {
+            assert_eq!(press(&mut screen, code).effects, Vec::new(), "{code:?}");
+        }
+        assert!(!screen.wants_text_input());
     }
 
     #[test]
@@ -652,7 +660,8 @@ mod tests {
     fn yes_is_refused_until_the_dialog_has_been_drawn_to_fit() {
         let mut screen = loaded(tasks());
         press(&mut screen, KeyCode::Char('f'));
-        let outcome = press(&mut screen, KeyCode::Char('y'));
+        press(&mut screen, KeyCode::Left);
+        let outcome = press(&mut screen, KeyCode::Enter);
         assert_eq!(outcome.effects, Vec::new());
     }
 
