@@ -9,9 +9,9 @@ expression: "render(&mut screen, 80, 24)"
   Actions
   [e] Show service events
   [m] Show metrics
-  [o] Open in AWS console
-  [f] Forc┌ Confirm ─────────────────────────────────────────────────┐
-          │Force new deployment                                      │
+  [h] Show task history and failures
+  [o] Open┌ Confirm ─────────────────────────────────────────────────┐
+  [f] Forc│Force new deployment                                      │
           │Target:  web-api in cluster production                    │
           │Account: 123456789012                                     │
           │Region:  eu-west-1                                        │
