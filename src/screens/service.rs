@@ -12,7 +12,7 @@ use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, Scre
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Action, Heading, Item, Menu};
+use crate::ui::menu::{Action, FILTER_HINTS, Heading, Item, Menu};
 use crate::ui::theme::Tone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +198,12 @@ impl Screen for ServiceScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
+        if self.confirm.is_some() {
+            return Vec::new();
+        }
+        if self.wants_text_input() {
+            return FILTER_HINTS.to_vec();
+        }
         vec![
             hint("enter", "open"),
             hint("/", "filter"),
@@ -729,6 +735,20 @@ mod tests {
             )
         );
         assert!(matches!(err.nav, Nav::Stay));
+    }
+
+    #[test]
+    fn the_hints_are_the_filter_keys_while_the_filter_has_focus() {
+        let mut screen = loaded(tasks());
+        press(&mut screen, KeyCode::Char('/'));
+        assert_eq!(screen.hints(), FILTER_HINTS);
+        press(&mut screen, KeyCode::Enter);
+        assert_ne!(screen.hints(), FILTER_HINTS);
+    }
+
+    #[test]
+    fn the_hints_are_empty_while_the_confirm_is_open() {
+        assert_eq!(confirming().hints(), Vec::<Hint>::new());
     }
 
     #[test]
