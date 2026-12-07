@@ -1012,6 +1012,42 @@ mod tests {
     }
 
     #[test]
+    fn every_external_stop_code_outranks_an_out_of_memory_container() {
+        let codes = [
+            "ServiceSchedulerInitiated",
+            "UserInitiated",
+            "SpotInterruption",
+            "TerminationNotice",
+            "InfrastructureHealth",
+        ];
+        for code in codes {
+            let task = Task {
+                containers: vec![
+                    container(Some(0), None),
+                    container(Some(137), Some("OutOfMemoryError: killed")),
+                ],
+                ..stopped(Some(code), Some("x"))
+            };
+            assert_eq!(
+                failure_analysis(&task),
+                analyze_task_failure(Some(code), Some("x")),
+                "{code}"
+            );
+            assert_eq!(
+                brief_failure_reason(&task),
+                brief_stop_reason(Some(code), Some("x")),
+                "{code}"
+            );
+            let failed = failure_view(&task, &TimeZone::UTC).failed_containers;
+            assert_eq!(
+                failed.iter().map(|c| c.exit_code).collect::<Vec<_>>(),
+                [137],
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
     fn an_external_stop_on_a_running_task_stays_running() {
         let mut running = stopped_with_exit("UserInitiated", "x", 143);
         running.last_status = "RUNNING".to_owned();
