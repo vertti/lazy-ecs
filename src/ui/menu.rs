@@ -4,8 +4,12 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
+use super::chrome::hint;
 use super::input::Input;
 use super::theme;
+use crate::app::Hint;
+
+pub(crate) const FILTER_HINTS: [Hint; 2] = [hint("enter", "apply"), hint("esc", "clear")];
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Item<V> {

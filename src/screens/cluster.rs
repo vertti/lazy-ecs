@@ -9,7 +9,7 @@ use super::service::ServiceScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Action, Heading, Item, Menu};
+use crate::ui::menu::{Action, FILTER_HINTS, Heading, Item, Menu};
 use crate::ui::theme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +89,9 @@ impl Screen for ClusterScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
+        if self.wants_text_input() {
+            return FILTER_HINTS.to_vec();
+        }
         vec![
             hint("enter", "open"),
             hint("/", "filter"),
@@ -350,6 +353,15 @@ mod tests {
         let outcome = screen.on_response(Response::Clusters(Ok(Vec::new())), &test_context());
         assert!(matches!(outcome.nav, Nav::Stay));
         assert_eq!(screen.page.load(), &Load::Loading);
+    }
+
+    #[test]
+    fn the_hints_are_the_filter_keys_while_the_filter_has_focus() {
+        let mut screen = loaded(mixed());
+        press(&mut screen, KeyCode::Char('/'));
+        assert_eq!(screen.hints(), FILTER_HINTS);
+        press(&mut screen, KeyCode::Enter);
+        assert_ne!(screen.hints(), FILTER_HINTS);
     }
 
     #[test]

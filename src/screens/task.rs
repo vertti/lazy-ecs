@@ -17,7 +17,7 @@ use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, Scre
 use crate::ui::chrome::hint;
 use crate::ui::confirm::{Answer, Confirm};
 use crate::ui::load::{Load, draw_pending};
-use crate::ui::menu::{Action, Heading, Item, Menu};
+use crate::ui::menu::{Action, FILTER_HINTS, Heading, Item, Menu};
 use crate::ui::theme::{self, Tone};
 
 const MIN_MENU_ROWS: u16 = 5;
@@ -345,6 +345,12 @@ impl Screen for TaskScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
+        if self.confirm.is_some() {
+            return Vec::new();
+        }
+        if self.wants_text_input() {
+            return FILTER_HINTS.to_vec();
+        }
         vec![
             hint("enter", "open"),
             hint("r", "reload"),
@@ -989,6 +995,23 @@ mod tests {
         assert!(screen.wants_text_input());
         screen.on_response(stopped(Ok(())), &test_context());
         assert!(!screen.wants_text_input());
+    }
+
+    #[test]
+    fn the_hints_are_the_filter_keys_while_the_filter_has_focus() {
+        let mut screen = loaded();
+        press(&mut screen, KeyCode::Char('/'));
+        assert_eq!(screen.hints(), FILTER_HINTS);
+        press(&mut screen, KeyCode::Enter);
+        assert_ne!(screen.hints(), FILTER_HINTS);
+    }
+
+    #[test]
+    fn the_hints_are_empty_while_the_confirm_is_open() {
+        let mut screen = loaded();
+        press(&mut screen, KeyCode::Char('s'));
+        assert!(screen.has_dialog());
+        assert_eq!(screen.hints(), Vec::<Hint>::new());
     }
 
     #[test]
