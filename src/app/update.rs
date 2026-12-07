@@ -115,6 +115,14 @@ fn on_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
 fn on_response(model: &mut Model, origin: ScreenId, response: Response) -> Vec<Effect> {
     let shown = response.write_status().and_then(|_| model.status.take());
     let effects = deliver(model, origin, response);
+    // A reload can return the focus to a filter, and help never opens over one.
+    if model
+        .screens
+        .last()
+        .is_some_and(|top| top.wants_text_input())
+    {
+        model.help = false;
+    }
     if let Some(shown) = shown {
         model.status = Some(match model.status.take() {
             Some(result) => format!("{shown}\n{result}"),
@@ -200,30 +208,40 @@ mod tests {
 
     type Log = Rc<RefCell<Vec<String>>>;
 
+    #[derive(Clone, Copy, PartialEq)]
+    enum Focus {
+        Screen,
+        Text,
+        Dialog,
+        TextOnResponse,
+    }
+
     struct TestScreen {
         id: ScreenId,
-        text_input: bool,
-        dialog: bool,
+        focus: Focus,
         log: Log,
     }
 
     impl TestScreen {
-        fn boxed(text_input: bool, log: &Log) -> Box<dyn Screen> {
+        fn focused(focus: Focus, log: &Log) -> Box<dyn Screen> {
             Box::new(Self {
                 id: ScreenId::next(),
-                text_input,
-                dialog: false,
+                focus,
                 log: Rc::clone(log),
             })
         }
 
+        fn boxed(text_input: bool, log: &Log) -> Box<dyn Screen> {
+            let focus = if text_input {
+                Focus::Text
+            } else {
+                Focus::Screen
+            };
+            Self::focused(focus, log)
+        }
+
         fn with_dialog(log: &Log) -> Box<dyn Screen> {
-            Box::new(Self {
-                id: ScreenId::next(),
-                text_input: true,
-                dialog: true,
-                log: Rc::clone(log),
-            })
+            Self::focused(Focus::Dialog, log)
         }
     }
 
@@ -241,10 +259,10 @@ mod tests {
             false
         }
         fn wants_text_input(&self) -> bool {
-            self.text_input
+            matches!(self.focus, Focus::Text | Focus::Dialog)
         }
         fn has_dialog(&self) -> bool {
-            self.dialog
+            self.focus == Focus::Dialog
         }
         fn on_enter(&mut self, _ctx: &Context) -> Vec<Effect> {
             vec![Effect::OpenUrl(format!("enter {:?}", self.id))]
@@ -265,6 +283,10 @@ mod tests {
             self.log
                 .borrow_mut()
                 .push(format!("{:?} response {response:?}", self.id));
+            if self.focus == Focus::TextOnResponse {
+                self.focus = Focus::Text;
+                return Outcome::default();
+            }
             Outcome {
                 nav: Nav::Push(Self::boxed(false, &self.log)),
                 effects: vec![Effect::OpenUrl("from response".to_owned())],
@@ -752,6 +774,39 @@ mod tests {
         assert_eq!(update(&mut model, key(KeyCode::Char('q'))), Vec::new());
         assert!(!model.help);
         assert_eq!(log.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_response_that_gives_a_text_input_the_focus_closes_help() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::focused(Focus::TextOnResponse, &log)]);
+        update(&mut model, key(KeyCode::Char('?')));
+        assert!(model.help);
+        let origin = ids(&model)[0];
+        update(
+            &mut model,
+            Msg::Aws {
+                origin,
+                response: response(),
+            },
+        );
+        assert!(!model.help);
+    }
+
+    #[test]
+    fn a_response_keeps_help_open_while_no_text_input_has_focus() {
+        let log = Log::default();
+        let mut model = model_with(vec![TestScreen::boxed(false, &log)]);
+        update(&mut model, key(KeyCode::Char('?')));
+        let origin = ids(&model)[0];
+        update(
+            &mut model,
+            Msg::Aws {
+                origin,
+                response: response(),
+            },
+        );
+        assert!(model.help);
     }
 
     #[test]
