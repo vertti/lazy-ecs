@@ -249,6 +249,19 @@ fn amount<T: Display>(label: String, old: Option<&T>, new: Option<&T>) -> Vec<Li
     replaced(label, shown(old), shown(new))
 }
 
+fn container_amount(
+    what: &str,
+    container: &str,
+    old: Option<i32>,
+    new: Option<i32>,
+) -> Vec<Line<'static>> {
+    amount(
+        format!("Container {what} changed ({container})"),
+        old.as_ref(),
+        new.as_ref(),
+    )
+}
+
 fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
     match change {
         TaskDefChange::TaskCpuChanged { old, new } => {
@@ -270,20 +283,12 @@ fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
             container,
             old,
             new,
-        } => amount(
-            format!("Container CPU changed ({container})"),
-            old.as_ref(),
-            new.as_ref(),
-        ),
+        } => container_amount("CPU", container, *old, *new),
         TaskDefChange::ContainerMemoryChanged {
             container,
             old,
             new,
-        } => amount(
-            format!("Container Memory changed ({container})"),
-            old.as_ref(),
-            new.as_ref(),
-        ),
+        } => container_amount("Memory", container, *old, *new),
         TaskDefChange::Env { container, change } => env_lines(container, change),
         TaskDefChange::Secret { container, change } => secret_lines(container, change),
         TaskDefChange::PortsChanged {
@@ -306,7 +311,21 @@ fn change_lines(change: &TaskDefChange) -> Vec<Line<'static>> {
             old,
             new,
         } => volumes_lines(container, old, new),
+        TaskDefChange::ContainerRemoved { container, image } => {
+            container_lines("removed", container, minus(image))
+        }
+        TaskDefChange::ContainerAdded { container, image } => {
+            container_lines("added", container, plus(image))
+        }
     }
+}
+
+fn container_lines(what: &str, container: &str, image: Vec<Line<'static>>) -> Vec<Line<'static>> {
+    [
+        vec![title(format!("Container {what} ({container})"))],
+        image,
+    ]
+    .concat()
 }
 
 fn env_lines(container: &str, change: &KeyChange) -> Vec<Line<'static>> {
@@ -355,17 +374,6 @@ fn secret_lines(container: &str, change: &KeyChange) -> Vec<Line<'static>> {
     }
 }
 
-fn brief_port(port: &PortMapping) -> String {
-    let container = port
-        .container_port
-        .map_or_else(|| "?".to_owned(), |value| value.to_string());
-    let protocol = port.protocol.as_deref().unwrap_or("tcp");
-    port.host_port.filter(|host| *host != 0).map_or_else(
-        || format!("{container}/{protocol}"),
-        |host| format!("{host}:{container}/{protocol}"),
-    )
-}
-
 fn full_port(port: &PortMapping) -> String {
     let fields = [
         ("containerPort", port.container_port.map(|v| v.to_string())),
@@ -382,18 +390,13 @@ fn full_port(port: &PortMapping) -> String {
         .join(" ")
 }
 
-fn join_ports(ports: &[PortMapping], format: fn(&PortMapping) -> String) -> Option<String> {
-    (!ports.is_empty()).then(|| ports.iter().map(format).collect::<Vec<_>>().join(", "))
+fn join_ports(ports: &[PortMapping]) -> Option<String> {
+    (!ports.is_empty()).then(|| ports.iter().map(full_port).collect::<Vec<_>>().join(", "))
 }
 
 fn ports_lines(container: &str, old: &[PortMapping], new: &[PortMapping]) -> Vec<Line<'static>> {
-    let format = if join_ports(old, brief_port) == join_ports(new, brief_port) {
-        full_port
-    } else {
-        brief_port
-    };
     let mut lines = vec![title(format!("Port mappings changed ({container})"))];
-    lines.extend(sides(join_ports(old, format), join_ports(new, format)));
+    lines.extend(sides(join_ports(old), join_ports(new)));
     lines
 }
 
@@ -861,7 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn port_changes_print_host_container_and_protocol() {
+    fn port_changes_print_every_field() {
         let change = TaskDefChange::PortsChanged {
             container: "web".to_owned(),
             old: vec![port(8080, None)],
@@ -871,9 +874,64 @@ mod tests {
             lines_for(&change),
             [
                 "Port mappings changed (web):",
-                "   - 8080/tcp",
-                "   + 80:3000/tcp, 443/tcp"
+                "   - containerPort=8080 protocol=tcp",
+                "   + containerPort=3000 hostPort=80 protocol=tcp, containerPort=443 hostPort=0 protocol=tcp"
             ]
+        );
+    }
+
+    #[test]
+    fn a_name_change_together_with_a_port_change_prints_the_name() {
+        let mut named = port(3000, Some(80));
+        named.name = Some("http".to_owned());
+        let change = TaskDefChange::PortsChanged {
+            container: "web".to_owned(),
+            old: vec![port(8080, None)],
+            new: vec![named],
+        };
+        assert_eq!(
+            lines_for(&change),
+            [
+                "Port mappings changed (web):",
+                "   - containerPort=8080 protocol=tcp",
+                "   + containerPort=3000 hostPort=80 protocol=tcp name=http"
+            ]
+        );
+    }
+
+    #[test]
+    fn added_and_removed_containers_show_the_image_on_one_side() {
+        let removed = TaskDefChange::ContainerRemoved {
+            container: "side".to_owned(),
+            image: "busybox:1".to_owned(),
+        };
+        let added = TaskDefChange::ContainerAdded {
+            container: "side".to_owned(),
+            image: "busybox:2".to_owned(),
+        };
+        assert_eq!(
+            lines_for(&removed),
+            ["Container removed (side):", "   - busybox:1"]
+        );
+        assert_eq!(
+            lines_for(&added),
+            ["Container added (side):", "   + busybox:2"]
+        );
+    }
+
+    #[test]
+    fn a_diff_with_only_an_added_container_is_not_empty() {
+        let source = current();
+        let mut target = definition(5, container("nginx:1.0"));
+        let mut side = container("busybox:1");
+        side.name = "side".to_owned();
+        target.containers.push(side);
+        let changes = compare_task_definitions(&source, &target);
+        let lines = text(&diff_lines(&source, &target, &changes));
+        assert_eq!(lines.get(1).map(String::as_str), Some("Found 1 changes:"));
+        assert!(
+            lines.iter().any(|l| l == "Container added (side):"),
+            "{lines:?}"
         );
     }
 
@@ -918,19 +976,6 @@ mod tests {
     }
 
     #[test]
-    fn ports_without_a_container_port_or_protocol_use_python_defaults() {
-        let bare = PortMapping {
-            container_port: None,
-            host_port: None,
-            protocol: None,
-            name: None,
-            app_protocol: None,
-            container_port_range: None,
-        };
-        assert_eq!(brief_port(&bare), "?/tcp");
-    }
-
-    #[test]
     fn an_empty_side_of_a_ports_change_is_skipped() {
         let change = TaskDefChange::PortsChanged {
             container: "web".to_owned(),
@@ -939,7 +984,10 @@ mod tests {
         };
         assert_eq!(
             lines_for(&change),
-            ["Port mappings changed (web):", "   + 80/tcp"]
+            [
+                "Port mappings changed (web):",
+                "   + containerPort=80 protocol=tcp"
+            ]
         );
     }
 

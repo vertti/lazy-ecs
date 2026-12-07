@@ -105,8 +105,8 @@ Environment variable added (web):
 Secret reference changed (web):
    API_KEY: ARN updated
 Port mappings changed (web):
-   - 8080/tcp
-   + 80:3000/tcp
+   - containerPort=8080 protocol=tcp
+   + containerPort=3000 hostPort=80 protocol=tcp
 Command changed (web):
    + node server.js
 ```
