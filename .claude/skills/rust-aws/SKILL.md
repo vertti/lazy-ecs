@@ -78,7 +78,7 @@ The auth resolver is a pure function of `(args, environment snapshot)`. Test eve
 
 The SDK's `EventReceiver` has no public constructor, so a mock cannot drive the receive loop. Keep the loop thin and test the conversion of one stream event as a pure function. A mock can still check the `StartLiveTail` request and a start error.
 
-The log group identifier is an ARN. Build it from the region and the account id parsed out of the task ARN: it saves an API call, an IAM permission and an SDK crate. Do not call STS.
+The log group identifier is an ARN. Build it from the region and the account id parsed out of the task ARN. Do not call STS, which would add an API call, an IAM permission and an SDK crate.
 
 ## Verify
 

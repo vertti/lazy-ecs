@@ -87,7 +87,7 @@ mod tests {
                 sort_events_newest_first(&mut events);
                 let ids: Vec<&str> = events.iter().map(|e| e.id.as_str()).collect();
                 if case.expected == Err("TypeError".to_owned()) {
-                    // The reference raises on a missing time next to an aware one; Rust sorts it last.
+                    // Python raises on a missing time next to an aware one; Rust sorts it last.
                     return if ids == ["dated", "missing"] {
                         Err("TypeError".to_owned())
                     } else {
