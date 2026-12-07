@@ -38,6 +38,13 @@ impl<V: Clone + PartialEq> ListPage<V> {
         matches!(self.load, Load::Ready(())) && self.menu.is_filtering()
     }
 
+    pub(crate) fn selected(&self) -> Option<&V> {
+        match self.load {
+            Load::Ready(()) => self.menu.selected_value(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn start_loading(&mut self) {
         self.load = Load::Loading;
     }
