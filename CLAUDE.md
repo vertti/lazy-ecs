@@ -2,7 +2,7 @@
 
 ## Project overview
 
-`lazy-ecs` is a full-screen terminal UI for browsing Amazon ECS, written in Rust with ratatui. Read [docs/rust/ARCHITECTURE.md](docs/rust/ARCHITECTURE.md) for the design and [docs/rust/PORTING.md](docs/rust/PORTING.md) for the feature list and the intended differences from the Python app.
+`lazy-ecs` is a full-screen terminal UI for browsing Amazon ECS, written in Rust with ratatui. Read [docs/rust/ARCHITECTURE.md](docs/rust/ARCHITECTURE.md) for the design.
 
 ## Crates
 
