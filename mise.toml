@@ -2,7 +2,7 @@
 dprint = "0.64.3"
 uv = "0.13.13"
 rust = { version = "1.100.1", profile = "default", components = "llvm-tools" }
-"aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 cargo-nextest = "0.9.152"
 cargo-deny = "0.22.3"
 "github:Boshen/cargo-shear" = "1.14.1"
