@@ -128,6 +128,8 @@ async fn fetch_filtered(
             break;
         }
     }
+    // Pages arrive newest first, and the stable sort keeps this order within one millisecond.
+    events.reverse();
     events.sort_by_key(|event| event.timestamp_ms);
     events.drain(..events.len().saturating_sub(limit));
     Ok(events)
@@ -452,6 +454,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(events, vec![plain(20, "b"), plain(30, "c"), plain(40, "d")]);
+    }
+
+    #[tokio::test]
+    async fn events_of_one_millisecond_keep_the_order_they_were_logged_in() {
+        let newest_first = mock!(Client::filter_log_events)
+            .then_output(|| filtered_page(&[(7, "third"), (7, "second"), (7, "first")], None));
+        let events = fetch_recent(&client(&[&newest_first]), &target(), Some("x"), 10)
+            .await
+            .unwrap();
+        assert_eq!(
+            events,
+            vec![plain(7, "first"), plain(7, "second"), plain(7, "third")]
+        );
     }
 
     #[tokio::test]
