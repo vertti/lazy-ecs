@@ -185,7 +185,7 @@ Reload:
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `r` | Reload lists and the views loaded from AWS: service events, metrics and a task definition diff. Does nothing on fixed views: task details, failure details, environment, secrets, ports and volumes. On the logs screen it only retries a failed fetch |
 
-While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen.
+While a filter, a text field or a confirmation dialog has focus, `q`, `b`, `?` and `Esc` go to it instead of the screen. The footer then shows only the keys of that filter or text field.
 
 Pasted text is typed only into a filter or a text field, without line breaks. Anywhere else a paste does nothing, so it cannot press keys. This needs a terminal that supports bracketed paste. A terminal that does not, and every terminal on Windows, delivers a paste as key presses. Such a paste can open a confirmation dialog, but its text cannot move the dialog from No to Yes, because that takes an arrow key. Two cases are left. A paste that carries the escape sequence of an arrow key and then a line break confirms. So does a paste with a line break after you moved to Yes yourself. A key held with `Ctrl` or `Alt` does nothing outside a text field, except that `Ctrl-C` quits and any key closes the help.
 

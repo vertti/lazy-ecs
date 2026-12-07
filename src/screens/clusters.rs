@@ -7,7 +7,7 @@ use super::cluster::ClusterScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Heading, Item, Menu};
+use crate::ui::menu::{FILTER_HINTS, Heading, Item, Menu};
 
 pub(crate) struct ClustersScreen {
     id: ScreenId,
@@ -46,6 +46,9 @@ impl Screen for ClustersScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
+        if self.wants_text_input() {
+            return FILTER_HINTS.to_vec();
+        }
         vec![
             hint("enter", "open"),
             hint("/", "filter"),
@@ -240,6 +243,15 @@ mod tests {
     fn enter_with_no_clusters_does_nothing() {
         let mut screen = loaded(&[]);
         assert!(matches!(press(&mut screen, KeyCode::Enter).nav, Nav::Stay));
+    }
+
+    #[test]
+    fn the_hints_are_the_filter_keys_while_the_filter_has_focus() {
+        let mut screen = loaded(&["prod", "staging"]);
+        press(&mut screen, KeyCode::Char('/'));
+        assert_eq!(screen.hints(), FILTER_HINTS);
+        press(&mut screen, KeyCode::Enter);
+        assert_ne!(screen.hints(), FILTER_HINTS);
     }
 
     #[test]

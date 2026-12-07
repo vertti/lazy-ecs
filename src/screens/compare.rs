@@ -14,7 +14,7 @@ use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Heading, Item, Menu};
+use crate::ui::menu::{FILTER_HINTS, Heading, Item, Menu};
 use crate::ui::theme::{self, Tone};
 
 const REVISION_LIMIT: usize = 10;
@@ -107,6 +107,9 @@ impl Screen for CompareScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
+        if self.wants_text_input() {
+            return FILTER_HINTS.to_vec();
+        }
         vec![
             hint("enter", "compare"),
             hint("/", "filter"),
@@ -662,6 +665,15 @@ mod tests {
         screen.on_response(Response::Clusters(Ok(Vec::new())), &test_context());
         screen.on_response(Response::TaskDefinition(Ok(current())), &test_context());
         assert!(screen.is_busy());
+    }
+
+    #[test]
+    fn the_hints_are_the_filter_keys_while_the_filter_has_focus() {
+        let mut screen = loaded(&[5, 4]);
+        press(&mut screen, KeyCode::Char('/'));
+        assert_eq!(screen.hints(), FILTER_HINTS);
+        press(&mut screen, KeyCode::Enter);
+        assert_ne!(screen.hints(), FILTER_HINTS);
     }
 
     #[test]

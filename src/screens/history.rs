@@ -13,7 +13,7 @@ use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
 use crate::ui::list_page::{ListPage, PageEvent};
-use crate::ui::menu::{Heading, Item, Menu};
+use crate::ui::menu::{FILTER_HINTS, Heading, Item, Menu};
 use crate::ui::tabs::expand_tabs;
 use crate::ui::theme;
 
@@ -211,6 +211,9 @@ impl Screen for HistoryScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
+        if self.wants_text_input() {
+            return FILTER_HINTS.to_vec();
+        }
         vec![
             hint("enter", "failure details"),
             hint("/", "filter"),
@@ -501,6 +504,15 @@ mod tests {
             }
             assert!(!screen.wants_text_input());
         }
+    }
+
+    #[test]
+    fn the_hints_are_the_filter_keys_while_the_filter_has_focus() {
+        let mut screen = loaded(sample());
+        press(&mut screen, KeyCode::Char('/'));
+        assert_eq!(screen.hints(), FILTER_HINTS);
+        press(&mut screen, KeyCode::Enter);
+        assert_ne!(screen.hints(), FILTER_HINTS);
     }
 
     #[test]

@@ -151,7 +151,15 @@ pub(crate) fn footer_hints(mut screen: Vec<Hint>, width: u16) -> Vec<Hint> {
 }
 
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, model: &Model) {
-    let hints = footer_hints(top_hints(model), area.width);
+    let typing = model
+        .screens
+        .last()
+        .is_some_and(|screen| screen.wants_text_input());
+    let hints = if typing {
+        top_hints(model)
+    } else {
+        footer_hints(top_hints(model), area.width)
+    };
     frame.render_widget(Paragraph::new(Line::from(hint_spans(&hints))), area);
 }
 
@@ -398,6 +406,17 @@ mod tests {
         assert_eq!(
             rendered.lines().last().map(str::trim_end),
             Some("enter open  / filter  ? help  b back  q quit")
+        );
+    }
+
+    #[test]
+    fn a_focused_filter_shows_its_own_keys_and_no_global_ones() {
+        let mut model = loaded_model();
+        update(&mut model, key_msg(KeyCode::Char('/')));
+        let rendered = render(&mut model, 80, 4);
+        assert_eq!(
+            rendered.lines().last().map(str::trim_end),
+            Some("enter apply  esc clear")
         );
     }
 
