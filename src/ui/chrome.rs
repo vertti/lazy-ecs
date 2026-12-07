@@ -134,9 +134,24 @@ fn top_hints(model: &Model) -> Vec<Hint> {
         .map_or_else(Vec::new, |screen| screen.hints())
 }
 
+fn hints_width(hints: &[Hint]) -> usize {
+    hint_spans(hints).iter().map(Span::width).sum()
+}
+
+pub(crate) fn footer_hints(mut screen: Vec<Hint>, width: u16) -> Vec<Hint> {
+    // The two spaces after the last hint may hang off the edge.
+    let room = usize::from(width)
+        .saturating_add(2)
+        .saturating_sub(hints_width(&GLOBAL_HINTS));
+    while hints_width(&screen) > room {
+        screen.pop();
+    }
+    screen.extend(GLOBAL_HINTS);
+    screen
+}
+
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, model: &Model) {
-    let mut hints = top_hints(model);
-    hints.extend(GLOBAL_HINTS);
+    let hints = footer_hints(top_hints(model), area.width);
     frame.render_widget(Paragraph::new(Line::from(hint_spans(&hints))), area);
 }
 
@@ -293,7 +308,7 @@ mod tests {
             assert!(rendered.contains("Failed to trigger"), "{rendered}");
             assert!(rendered.contains("fedcba98"), "{rendered}");
             let footer = rendered.lines().last().unwrap_or_default();
-            assert!(footer.starts_with("enter open"), "{rendered}");
+            assert!(footer.contains("? help"), "{rendered}");
         }
     }
 
@@ -307,7 +322,7 @@ mod tests {
             rows.get(1..4),
             Some(["second", "third", "fourth"].as_slice())
         );
-        assert!(rows.last().is_some_and(|row| row.starts_with("enter open")));
+        assert!(rows.last().is_some_and(|row| row.contains("? help")));
     }
 
     #[test]
@@ -318,7 +333,7 @@ mod tests {
         let rows = rendered.lines().filter(|line| line.contains("word"));
         assert_eq!(rows.count(), 3, "{rendered}");
         let footer = rendered.lines().last().unwrap_or_default();
-        assert!(footer.starts_with("enter open"), "{rendered}");
+        assert!(footer.contains("? help"), "{rendered}");
     }
 
     #[test]
@@ -327,6 +342,63 @@ mod tests {
         update(&mut model, key_msg(KeyCode::Char('?')));
         insta::assert_snapshot!("help_80x24", render(&mut model, 80, 24));
         insta::assert_snapshot!("help_20x5", render(&mut model, 20, 5));
+    }
+
+    fn keys(hints: &[Hint]) -> Vec<&'static str> {
+        hints.iter().map(|hint| hint.key).collect()
+    }
+
+    #[test]
+    fn the_footer_keeps_every_hint_that_fits() {
+        let screen = vec![hint("enter", "open"), hint("/", "filter")];
+        assert_eq!(
+            keys(&footer_hints(screen, 80)),
+            ["enter", "/", "?", "b", "q"]
+        );
+    }
+
+    #[test]
+    fn the_footer_drops_screen_hints_from_the_end_to_keep_help_back_and_quit() {
+        let screen = vec![
+            hint("enter", "open"),
+            hint("/", "filter"),
+            hint("e", "events"),
+            hint("m", "metrics"),
+            hint("h", "history"),
+            hint("o", "console"),
+            hint("f", "deploy"),
+            hint("r", "reload"),
+        ];
+        assert_eq!(
+            keys(&footer_hints(screen, 80)),
+            ["enter", "/", "e", "m", "h", "?", "b", "q"]
+        );
+    }
+
+    #[test]
+    fn the_last_hint_may_end_in_the_last_column() {
+        let screen = vec![hint("enter", "open")];
+        assert_eq!(
+            keys(&footer_hints(screen.clone(), 34)),
+            ["enter", "?", "b", "q"]
+        );
+        assert_eq!(keys(&footer_hints(screen, 33)), ["?", "b", "q"]);
+    }
+
+    #[test]
+    fn a_footer_narrower_than_help_back_and_quit_shows_only_those() {
+        let screen = vec![hint("enter", "open")];
+        assert_eq!(keys(&footer_hints(screen, 0)), ["?", "b", "q"]);
+    }
+
+    #[test]
+    fn a_narrow_footer_ends_with_help_back_and_quit() {
+        let mut model = loaded_model();
+        let rendered = render(&mut model, 50, 4);
+        assert_eq!(
+            rendered.lines().last().map(str::trim_end),
+            Some("enter open  / filter  ? help  b back  q quit")
+        );
     }
 
     #[test]
