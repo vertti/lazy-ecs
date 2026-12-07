@@ -65,7 +65,7 @@ impl KnownExit {
         match self {
             Self::Sigkill => "killed by SIGKILL (OOM, manual kill, or timeout)",
             Self::Segfault => "crashed with segmentation fault (exit code 139)",
-            Self::Sigterm => "gracefully stopped (SIGTERM)",
+            Self::Sigterm => "stopped by SIGTERM (exit code 143)",
             Self::AppError => "application error (exit code 1)",
         }
     }
@@ -102,7 +102,12 @@ pub enum FailureAnalysis {
     FailedToStart {
         reason: Option<String>,
     },
-    SchedulerStopped,
+    HealthCheckFailed {
+        reason: String,
+    },
+    SchedulerStopped {
+        reason: Option<String>,
+    },
     SpotInterruption,
     UserStopped,
     Stopped {
@@ -144,9 +149,11 @@ impl FailureAnalysis {
             Self::FailedToStart { reason } => {
                 format!("Task failed to start{}", reason_suffix(reason.as_deref()))
             }
-            Self::SchedulerStopped => {
-                "Task stopped by service scheduler (deployment/scaling)".to_owned()
-            }
+            Self::HealthCheckFailed { reason } => reason.clone(),
+            Self::SchedulerStopped { reason } => format!(
+                "Task stopped by service scheduler{}",
+                reason_suffix(reason.as_deref())
+            ),
             Self::SpotInterruption => "Task stopped due to spot instance interruption".to_owned(),
             Self::UserStopped => "Task manually stopped by user".to_owned(),
             Self::Stopped { stop_code, reason } => {
@@ -161,17 +168,29 @@ impl FailureAnalysis {
         }
     }
 
-    // Python colours any text containing "failed" red, container names included.
     #[must_use]
-    pub fn tone(&self) -> Tone {
+    pub const fn tone(&self) -> Tone {
         match self {
-            Self::Running => Tone::Success,
-            Self::InTransition { .. } => Tone::Warning,
-            Self::OutOfMemory { .. } | Self::ContainerFailed { .. } | Self::Stopped { .. } => {
-                Tone::Failure
+            Self::Running | Self::Completed => Tone::Success,
+            Self::InTransition { .. }
+            | Self::SchedulerStopped { .. }
+            | Self::SpotInterruption
+            | Self::UserStopped
+            | Self::ContainerExit {
+                exit: KnownExit::Sigterm,
+                ..
+            } => Tone::Warning,
+            Self::OutOfMemory { .. }
+            | Self::ContainerFailed { .. }
+            | Self::ContainerExit {
+                exit: KnownExit::Sigkill | KnownExit::Segfault | KnownExit::AppError,
+                ..
             }
-            _ if self.text().to_lowercase().contains("failed") => Tone::Failure,
-            _ => Tone::Warning,
+            | Self::ImagePullFailed
+            | Self::InsufficientResources
+            | Self::FailedToStart { .. }
+            | Self::HealthCheckFailed { .. }
+            | Self::Stopped { .. } => Tone::Failure,
         }
     }
 }
@@ -254,6 +273,23 @@ fn reason_suffix(reason: Option<&str>) -> String {
     non_empty(reason).map_or_else(String::new, |reason| format!(" - {reason}"))
 }
 
+fn is_external_stop(stop_code: Option<&str>) -> bool {
+    matches!(
+        non_empty(stop_code),
+        Some(
+            "ServiceSchedulerInitiated"
+                | "UserInitiated"
+                | "SpotInterruption"
+                | "TerminationNotice"
+                | "InfrastructureHealth"
+        )
+    )
+}
+
+fn is_health_check(stopped_reason: Option<&str>) -> bool {
+    non_empty(stopped_reason).is_some_and(|reason| reason.to_lowercase().contains("health check"))
+}
+
 fn failed_exit(container: &TaskContainer) -> Option<i32> {
     container.exit_code.filter(|code| *code != 0)
 }
@@ -285,8 +321,11 @@ pub fn brief_exit_reason(exit_code: i32) -> String {
 }
 
 #[must_use]
-pub fn brief_stop_reason(stop_code: Option<&str>) -> Option<String> {
+pub fn brief_stop_reason(stop_code: Option<&str>, stopped_reason: Option<&str>) -> Option<String> {
     let reason = match non_empty(stop_code)? {
+        "ServiceSchedulerInitiated" if is_health_check(stopped_reason) => {
+            "health check failed".to_owned()
+        }
         "TaskFailedToStart" => "failed to start".to_owned(),
         "ServiceSchedulerInitiated" => "scheduler stopped".to_owned(),
         "SpotInterruption" => "spot interrupted".to_owned(),
@@ -301,9 +340,14 @@ pub fn brief_failure_reason(task: &Task) -> Option<String> {
     if task.last_status == RUNNING {
         return None;
     }
+    let stop_code = task.stop_code.as_deref();
+    let stop_reason = brief_stop_reason(stop_code, task.stopped_reason.as_deref());
+    if is_external_stop(stop_code) {
+        return stop_reason;
+    }
     match first_failed_container(task) {
         Some((_, exit_code)) => Some(brief_exit_reason(exit_code)),
-        None => brief_stop_reason(task.stop_code.as_deref()),
+        None => stop_reason,
     }
 }
 
@@ -379,7 +423,14 @@ pub fn analyze_task_failure(
                 reason: owned_reason,
             },
         },
-        (Some("ServiceSchedulerInitiated"), _) => FailureAnalysis::SchedulerStopped,
+        (Some("ServiceSchedulerInitiated"), Some(text)) if is_health_check(Some(text)) => {
+            FailureAnalysis::HealthCheckFailed {
+                reason: text.to_owned(),
+            }
+        }
+        (Some("ServiceSchedulerInitiated"), _) => FailureAnalysis::SchedulerStopped {
+            reason: owned_reason,
+        },
         (Some("SpotInterruption"), _) => FailureAnalysis::SpotInterruption,
         (Some("UserInitiated"), _) => FailureAnalysis::UserStopped,
         (code, _) => FailureAnalysis::Stopped {
@@ -394,11 +445,14 @@ pub fn failure_analysis(task: &Task) -> FailureAnalysis {
     if task.last_status == RUNNING {
         return FailureAnalysis::Running;
     }
+    let stop_code = task.stop_code.as_deref();
+    let reason = task.stopped_reason.as_deref();
+    if is_external_stop(stop_code) {
+        return analyze_task_failure(stop_code, reason);
+    }
     if let Some((container, exit_code)) = first_failed_container(task) {
         return analyze_container_failure(&container.name, exit_code, container.reason.as_deref());
     }
-    let stop_code = task.stop_code.as_deref();
-    let reason = task.stopped_reason.as_deref();
     if task.last_status != STOPPED && non_empty(stop_code).is_none() && non_empty(reason).is_none()
     {
         return FailureAnalysis::InTransition {
@@ -588,7 +642,11 @@ mod tests {
             (None, None),
         ];
         for (code, expected) in cases {
-            assert_eq!(brief_stop_reason(code).as_deref(), expected, "{code:?}");
+            assert_eq!(
+                brief_stop_reason(code, None).as_deref(),
+                expected,
+                "{code:?}"
+            );
         }
     }
 
@@ -715,14 +773,14 @@ mod tests {
     #[test]
     fn analyze_container_failure_exit_codes() {
         let cases = [
-            (137, Some("Task killed"), "sigkill", Tone::Warning),
-            (139, None, "segmentation fault", Tone::Warning),
-            (143, None, "gracefully stopped", Tone::Warning),
+            (137, Some("Task killed"), "sigkill", Tone::Failure),
+            (139, None, "segmentation fault", Tone::Failure),
+            (143, None, "stopped by sigterm", Tone::Warning),
             (
                 1,
                 Some("Application crashed"),
                 "application error",
-                Tone::Warning,
+                Tone::Failure,
             ),
             (42, Some("Unknown error"), "exit code 42", Tone::Failure),
         ];
@@ -813,24 +871,159 @@ mod tests {
     }
 
     #[test]
-    fn tone_is_red_when_the_text_says_failed_even_in_a_container_name() {
-        let named = analyze_container_failure("failed-job", 143, None);
-        assert_eq!(named.tone(), Tone::Failure);
+    fn tone_follows_the_variant() {
+        let named = |exit| FailureAnalysis::ContainerExit {
+            container: "c".to_owned(),
+            exit,
+        };
+        let cases = [
+            (FailureAnalysis::Running, Tone::Success),
+            (FailureAnalysis::Completed, Tone::Success),
+            (
+                FailureAnalysis::InTransition {
+                    status: "PENDING".to_owned(),
+                },
+                Tone::Warning,
+            ),
+            (
+                FailureAnalysis::SchedulerStopped { reason: None },
+                Tone::Warning,
+            ),
+            (FailureAnalysis::SpotInterruption, Tone::Warning),
+            (FailureAnalysis::UserStopped, Tone::Warning),
+            (named(KnownExit::Sigterm), Tone::Warning),
+            (
+                FailureAnalysis::OutOfMemory {
+                    container: "c".to_owned(),
+                },
+                Tone::Failure,
+            ),
+            (
+                FailureAnalysis::ContainerFailed {
+                    container: "c".to_owned(),
+                    exit_code: 2,
+                    reason: None,
+                },
+                Tone::Failure,
+            ),
+            (named(KnownExit::Sigkill), Tone::Failure),
+            (named(KnownExit::Segfault), Tone::Failure),
+            (named(KnownExit::AppError), Tone::Failure),
+            (FailureAnalysis::ImagePullFailed, Tone::Failure),
+            (FailureAnalysis::InsufficientResources, Tone::Failure),
+            (
+                FailureAnalysis::FailedToStart { reason: None },
+                Tone::Failure,
+            ),
+            (
+                FailureAnalysis::HealthCheckFailed {
+                    reason: "x".to_owned(),
+                },
+                Tone::Failure,
+            ),
+            (
+                FailureAnalysis::Stopped {
+                    stop_code: None,
+                    reason: None,
+                },
+                Tone::Failure,
+            ),
+        ];
+        for (analysis, tone) in cases {
+            assert_eq!(analysis.tone(), tone, "{analysis:?}");
+        }
+    }
+
+    #[test]
+    fn a_container_name_containing_failed_does_not_change_the_tone() {
+        let analysis = analyze_container_failure("failed-proxy", 143, None);
+        assert_eq!(analysis.tone(), Tone::Warning);
+    }
+
+    #[test]
+    fn exit_143_is_described_as_stopped_by_sigterm() {
         assert_eq!(
-            analyze_task_failure(Some("TaskFailedToStart"), Some("x")).tone(),
-            Tone::Failure
+            analyze_container_failure("web", 143, None).text(),
+            "Container 'web' stopped by SIGTERM (exit code 143)"
+        );
+    }
+
+    fn stopped_with_exit(stop_code: &str, reason: &str, exit_code: i32) -> Task {
+        Task {
+            containers: vec![container(Some(exit_code), None)],
+            ..stopped(Some(stop_code), Some(reason))
+        }
+    }
+
+    #[test]
+    fn failed_health_checks_are_named_whatever_the_containers_exited_with() {
+        let reason = "Task failed ELB health checks in (target-group arn:x)";
+        let task = stopped_with_exit("ServiceSchedulerInitiated", reason, 143);
+        let analysis = failure_analysis(&task);
+        assert_eq!(
+            analysis,
+            FailureAnalysis::HealthCheckFailed {
+                reason: reason.to_owned()
+            }
+        );
+        assert_eq!(analysis.text(), reason);
+        assert_eq!(analysis.tone(), Tone::Failure);
+        assert_eq!(
+            brief_failure_reason(&task).as_deref(),
+            Some("health check failed")
+        );
+    }
+
+    #[test]
+    fn health_check_match_ignores_letter_case() {
+        let task = stopped_with_exit("ServiceSchedulerInitiated", "Failed Health Check", 143);
+        assert!(matches!(
+            failure_analysis(&task),
+            FailureAnalysis::HealthCheckFailed { .. }
+        ));
+    }
+
+    #[test]
+    fn a_scheduler_stop_shows_its_reason_and_outranks_the_container_exit() {
+        let reason = "Scaling activity initiated by (deployment ecs-svc/1)";
+        let task = stopped_with_exit("ServiceSchedulerInitiated", reason, 137);
+        let analysis = failure_analysis(&task);
+        assert_eq!(
+            analysis,
+            FailureAnalysis::SchedulerStopped {
+                reason: Some(reason.to_owned())
+            }
         );
         assert_eq!(
-            analyze_task_failure(Some("TaskFailedToStart"), Some("CannotPullContainerError"))
-                .tone(),
-            Tone::Failure
+            analysis.text(),
+            format!("Task stopped by service scheduler - {reason}")
         );
+        assert_eq!(analysis.tone(), Tone::Warning);
         assert_eq!(
-            analyze_task_failure(Some("TaskFailedToStart"), Some("ResourcesNotAvailable")).tone(),
-            Tone::Warning
+            brief_failure_reason(&task).as_deref(),
+            Some("scheduler stopped")
         );
-        assert_eq!(FailureAnalysis::Completed.tone(), Tone::Warning);
-        assert_eq!(FailureAnalysis::Running.tone(), Tone::Success);
+    }
+
+    #[test]
+    fn a_user_stop_outranks_the_container_exit() {
+        let task = stopped_with_exit("UserInitiated", "Stopped by admin", 143);
+        assert_eq!(failure_analysis(&task), FailureAnalysis::UserStopped);
+    }
+
+    #[test]
+    fn an_external_stop_on_a_running_task_stays_running() {
+        let mut running = stopped_with_exit("UserInitiated", "x", 143);
+        running.last_status = "RUNNING".to_owned();
+        assert_eq!(failure_analysis(&running), FailureAnalysis::Running);
+    }
+
+    #[test]
+    fn an_essential_container_exit_keeps_the_container_analysis() {
+        let task = stopped_with_exit("EssentialContainerExited", "Essential container exited", 1);
+        let analysis = failure_analysis(&task);
+        assert!(matches!(analysis, FailureAnalysis::ContainerExit { .. }));
+        assert_eq!(analysis.tone(), Tone::Failure);
     }
 
     #[test]
@@ -867,7 +1060,7 @@ mod tests {
         stopping.stop_code = Some("ServiceSchedulerInitiated".to_owned());
         assert_eq!(
             failure_analysis(&stopping),
-            FailureAnalysis::SchedulerStopped
+            FailureAnalysis::SchedulerStopped { reason: None }
         );
         let mut reason_only = task("PENDING", Vec::new());
         reason_only.stopped_reason = Some("why".to_owned());
@@ -1006,15 +1199,12 @@ mod tests {
     }
 
     #[test]
-    fn failure_view_keeps_the_task_reason_beside_a_container_exit() {
+    fn failure_view_names_the_health_check_above_a_container_exit() {
         let reason = "Task failed ELB health checks in (target-group arn:x)";
         let mut health = stopped(Some("ServiceSchedulerInitiated"), Some(reason));
         health.containers = vec![container(Some(143), None)];
         let view = failure_view(&health, &TimeZone::UTC);
-        assert_eq!(
-            view.analysis.text(),
-            "Container 'web' gracefully stopped (SIGTERM)"
-        );
+        assert_eq!(view.analysis.text(), reason);
         assert_eq!(view.stop_code.as_deref(), Some("ServiceSchedulerInitiated"));
         assert_eq!(view.stopped_reason.as_deref(), Some(reason));
         let empty = failure_view(&stopped(Some(""), Some("")), &TimeZone::UTC);
