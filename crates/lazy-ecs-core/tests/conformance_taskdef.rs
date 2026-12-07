@@ -231,6 +231,12 @@ mod tests {
                 &mounts_json(old),
                 &mounts_json(new),
             ),
+            C::ContainerRemoved { container, image } => {
+                json!({"type": "container_removed", "container": container, "image": image})
+            }
+            C::ContainerAdded { container, image } => {
+                json!({"type": "container_added", "container": container, "image": image})
+            }
         }
     }
 
