@@ -64,7 +64,7 @@ Default to none. No doc comments that restate a name. When a reader could not fo
 
 ## Status symbols and colour
 
-No emoji in output (PORTING.md D05). Screens take symbols and colours from `ui::theme`.
+No emoji in output, because terminals disagree on emoji cell width and that misaligns ratatui's cell grid. Screens take symbols and colours from `ui::theme`.
 
 ## Tests
 

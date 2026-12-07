@@ -324,7 +324,7 @@ If you use `credential_process = aws-vault export --format=json your-profile` in
 
 The Rust app does the same jobs as the Python app. The interface changed from prompts printed into your scrollback to one full-screen app. Lists no longer have pages: they scroll and filter with `/`. The cluster action menu is gone, because selecting a cluster shows its services directly. Status uses a symbol and colour instead of emoji. `--region` and `AWS_REGION` are new.
 
-[docs/rust/PORTING.md](docs/rust/PORTING.md#intended-differences) lists every intended difference with its reason.
+[The porting ledger as of the 1.0.0 release](https://github.com/vertti/lazy-ecs/blob/v1.0.0/docs/rust/PORTING.md#intended-differences) lists every intended difference with its reason.
 
 ## Roadmap
 
