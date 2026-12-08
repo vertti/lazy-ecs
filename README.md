@@ -117,7 +117,7 @@ Command changed (web):
 - Secrets: name and source (Parameter Store or Secrets Manager). lazy-ecs never fetches or shows the values.
 - Port mappings.
 - Volume mounts.
-- Logs: the last 50 events, then a live tail. Press `f` to filter with a CloudWatch filter pattern and `c` to clear it. When a container has no `awslogs` configuration, lazy-ecs lists the log groups it found and ranks them by how well they match the cluster and container names.
+- Logs: the last 50 events, then a live tail. Press `f` to filter with a CloudWatch filter pattern and `c` to clear it. A filter shows the newest matching events. The search stops after 20 pages and does not reach events logged before 2024, because CloudWatch searches newest first only from that year on. When a container has no `awslogs` configuration, lazy-ecs lists the log groups it found and ranks them by how well they match the cluster and container names.
 
 ```text
 Tailing logs (following)

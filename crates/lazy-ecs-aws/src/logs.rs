@@ -16,6 +16,9 @@ use crate::error::{AwsError, from_sdk};
 
 const LOG_GROUP_PAGE_SIZE: i32 = 50;
 const LOG_GROUP_MAX_PAGES: usize = 20;
+const FILTER_MAX_PAGES: usize = 20;
+// AWS rejects a newest-first request with an earlier start time.
+const NEWEST_FIRST_MIN_START_MS: i64 = 1_704_067_200_000;
 
 type TailReceiver = EventReceiver<StartLiveTailResponseStream, StartLiveTailResponseStreamError>;
 
@@ -72,30 +75,64 @@ async fn fetch_recent(
     filter: Option<&str>,
     limit: usize,
 ) -> Result<Vec<LogEvent>, AwsError> {
-    let limit = clamp_limit(limit);
     if let Some(pattern) = non_empty(filter) {
+        return fetch_filtered(client, target, pattern, limit).await;
+    }
+    let output = client
+        .get_log_events()
+        .log_group_name(&target.group)
+        .log_stream_name(&target.stream)
+        .limit(clamp_limit(limit))
+        .start_from_head(false)
+        .send()
+        .await
+        .map_err(|err| from_sdk("GetLogEvents", err))?;
+    Ok(output.events().iter().map(output_event).collect())
+}
+
+async fn fetch_filtered(
+    client: &Client,
+    target: &LogTarget,
+    pattern: &str,
+    limit: usize,
+) -> Result<Vec<LogEvent>, AwsError> {
+    let mut events: Vec<LogEvent> = Vec::new();
+    let mut seen_tokens = HashSet::new();
+    let mut token: Option<String> = None;
+    for _ in 0..FILTER_MAX_PAGES {
+        let missing = limit.saturating_sub(events.len());
+        if missing == 0 {
+            break;
+        }
         let output = client
             .filter_log_events()
             .log_group_name(&target.group)
             .log_stream_names(&target.stream)
             .filter_pattern(pattern)
-            .limit(limit)
+            .limit(clamp_limit(missing))
+            .start_from_head(false)
+            .start_time(NEWEST_FIRST_MIN_START_MS)
+            .set_next_token(token.clone())
             .send()
             .await
             .map_err(|err| from_sdk("FilterLogEvents", err))?;
-        Ok(output.events().iter().map(filtered_event).collect())
-    } else {
-        let output = client
-            .get_log_events()
-            .log_group_name(&target.group)
-            .log_stream_name(&target.stream)
-            .limit(limit)
-            .start_from_head(false)
-            .send()
-            .await
-            .map_err(|err| from_sdk("GetLogEvents", err))?;
-        Ok(output.events().iter().map(output_event).collect())
+        events.extend(output.events().iter().map(filtered_event));
+        token = output
+            .next_token()
+            .filter(|next| !next.is_empty())
+            .map(str::to_owned);
+        if token
+            .as_ref()
+            .is_none_or(|next| !seen_tokens.insert(next.clone()))
+        {
+            break;
+        }
     }
+    // Pages arrive newest first, and the stable sort keeps this order within one millisecond.
+    events.reverse();
+    events.sort_by_key(|event| event.timestamp_ms);
+    events.drain(..events.len().saturating_sub(limit));
+    Ok(events)
 }
 
 async fn list_groups(client: &Client, prefix: &str) -> Result<Vec<String>, AwsError> {
@@ -346,6 +383,8 @@ mod tests {
                     && req.log_stream_names() == ["web/web/abc"]
                     && req.filter_pattern() == Some("ERROR")
                     && req.limit() == Some(25)
+                    && req.start_from_head() == Some(false)
+                    && req.start_time() == Some(NEWEST_FIRST_MIN_START_MS)
             })
             .then_output(|| {
                 FilterLogEventsOutput::builder()
@@ -369,6 +408,129 @@ mod tests {
                 event_id: Some("evt-1".to_owned()),
             }]
         );
+    }
+
+    fn filtered(ts: i64, message: &str) -> FilteredLogEvent {
+        FilteredLogEvent::builder()
+            .timestamp(ts)
+            .message(message)
+            .build()
+    }
+
+    fn filtered_page(events: &[(i64, &str)], next: Option<&str>) -> FilterLogEventsOutput {
+        let mut page = FilterLogEventsOutput::builder();
+        for (ts, message) in events {
+            page = page.events(filtered(*ts, message));
+        }
+        if let Some(next) = next {
+            page = page.next_token(next);
+        }
+        page.build()
+    }
+
+    #[tokio::test]
+    async fn a_filter_skips_an_empty_page_and_follows_its_token() {
+        let first = mock!(Client::filter_log_events)
+            .match_requests(|req| req.next_token().is_none())
+            .then_output(|| filtered_page(&[], Some("t1")));
+        let second = mock!(Client::filter_log_events)
+            .match_requests(|req| req.next_token() == Some("t1"))
+            .then_output(|| filtered_page(&[(5, "hit")], None));
+        let events = fetch_recent(&client(&[&first, &second]), &target(), Some("x"), 10)
+            .await
+            .unwrap();
+        assert_eq!(events, vec![plain(5, "hit")]);
+    }
+
+    #[tokio::test]
+    async fn a_filter_over_two_pages_keeps_the_newest_in_ascending_order() {
+        let first = mock!(Client::filter_log_events)
+            .match_requests(|req| req.limit() == Some(3))
+            .then_output(|| filtered_page(&[(30, "c"), (20, "b")], Some("t1")));
+        let second = mock!(Client::filter_log_events)
+            .match_requests(|req| req.limit() == Some(1))
+            .then_output(|| filtered_page(&[(10, "a"), (40, "d")], None));
+        let events = fetch_recent(&client(&[&first, &second]), &target(), Some("x"), 3)
+            .await
+            .unwrap();
+        assert_eq!(events, vec![plain(20, "b"), plain(30, "c"), plain(40, "d")]);
+    }
+
+    #[tokio::test]
+    async fn events_of_one_millisecond_keep_the_order_they_were_logged_in() {
+        let newest_first = mock!(Client::filter_log_events)
+            .then_output(|| filtered_page(&[(7, "third"), (7, "second"), (7, "first")], None));
+        let events = fetch_recent(&client(&[&newest_first]), &target(), Some("x"), 10)
+            .await
+            .unwrap();
+        assert_eq!(
+            events,
+            vec![plain(7, "first"), plain(7, "second"), plain(7, "third")]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_filter_stops_paging_once_the_limit_is_collected() {
+        let first = mock!(Client::filter_log_events)
+            .then_output(|| filtered_page(&[(1, "a"), (2, "b")], Some("t1")));
+        let second =
+            mock!(Client::filter_log_events).then_output(|| filtered_page(&[(3, "c")], None));
+        let events = fetch_recent(&client(&[&first, &second]), &target(), Some("x"), 2)
+            .await
+            .unwrap();
+        assert_eq!(events, vec![plain(1, "a"), plain(2, "b")]);
+        assert_eq!(second.num_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_filter_stops_on_a_token_seen_before() {
+        let rules: Vec<Rule> = [(1, "A"), (2, "B"), (3, "A")]
+            .into_iter()
+            .map(|(ts, token)| {
+                mock!(Client::filter_log_events)
+                    .then_output(move || filtered_page(&[(ts, "m")], Some(token)))
+            })
+            .chain([mock!(Client::filter_log_events)
+                .then_error(|| FilterLogEventsError::generic(metadata("ThrottlingException")))])
+            .collect();
+        let refs: Vec<&Rule> = rules.iter().collect();
+        let events = fetch_recent(&client(&refs), &target(), Some("x"), 10)
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(rules.iter().map(Rule::num_calls).sum::<usize>(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_filter_stops_after_the_page_cap() {
+        let rules: Vec<Rule> = (0..25)
+            .map(|n| {
+                mock!(Client::filter_log_events)
+                    .then_output(move || filtered_page(&[(n, "m")], Some(&format!("token-{n}"))))
+            })
+            .collect();
+        let refs: Vec<&Rule> = rules.iter().collect();
+        let events = fetch_recent(&client(&refs), &target(), Some("x"), 100)
+            .await
+            .unwrap();
+        assert_eq!(events.len(), FILTER_MAX_PAGES);
+        assert_eq!(
+            rules.iter().map(Rule::num_calls).sum::<usize>(),
+            FILTER_MAX_PAGES
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_later_filter_page_returns_the_error() {
+        let first =
+            mock!(Client::filter_log_events).then_output(|| filtered_page(&[(1, "a")], Some("t1")));
+        let second = mock!(Client::filter_log_events)
+            .then_error(|| FilterLogEventsError::generic(metadata("AccessDeniedException")));
+        let err = fetch_recent(&client(&[&first, &second]), &target(), Some("x"), 10)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, AwsErrorKind::AccessDenied);
+        assert_eq!(err.operation, "FilterLogEvents");
     }
 
     #[tokio::test]
