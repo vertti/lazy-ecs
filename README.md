@@ -71,7 +71,7 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 - Service events: the 20 most recent events, newest first, labelled as deployment, scaling, failure or other.
 - Metrics: CPU and memory utilization of a service over the last hour, with current, average, peak and low values.
 - Task history: running tasks and up to 50 stopped ones, all shown, newest first by stop time, with a summary. Open it from the service screen (also when the service has no tasks) or from a task. Enter on a row opens the failure details: the analysis, the ECS stop code and stop reason, and the failed containers. The analysis recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so). A stop by the scheduler, a user or a spot interruption is reported as such even when containers exited as a result, and failed health checks are named.
-- Task definition comparison: pick another revision of the task's family and see what changed: images, CPU and memory, environment variables, secret references (names only), ports, commands, entry points and volume mounts.
+- Task definition comparison: pick another revision of the task's family and see what changed: added and removed containers, images, CPU and memory, environment variables, secret references (names only), ports, commands, entry points and volume mounts.
 
 ```text
 Metrics for service 'web-api' (last hour):
@@ -105,8 +105,8 @@ Environment variable added (web):
 Secret reference changed (web):
    API_KEY: ARN updated
 Port mappings changed (web):
-   - 8080/tcp
-   + 80:3000/tcp
+   - containerPort=8080 protocol=tcp
+   + containerPort=3000 hostPort=80 protocol=tcp
 Command changed (web):
    + node server.js
 ```
@@ -117,7 +117,7 @@ Command changed (web):
 - Secrets: name and source (Parameter Store or Secrets Manager). lazy-ecs never fetches or shows the values.
 - Port mappings.
 - Volume mounts.
-- Logs: the last 50 events, then a live tail. Press `f` to filter with a CloudWatch filter pattern and `c` to clear it. When a container has no `awslogs` configuration, lazy-ecs lists the log groups it found and ranks them by how well they match the cluster and container names.
+- Logs: the last 50 events, then a live tail. Press `f` to filter with a CloudWatch filter pattern and `c` to clear it. A filter shows the newest matching events. The search stops after 20 pages and does not reach events logged before 2024, because CloudWatch searches newest first only from that year on. When a container has no `awslogs` configuration, lazy-ecs lists the log groups it found and ranks them by how well they match the cluster and container names.
 
 ```text
 Tailing logs (following)
