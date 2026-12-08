@@ -244,7 +244,7 @@ mod tests {
         let string = |value: Option<String>| value.map_or(Value::Null, Value::String);
         match case.function.as_str() {
             "_get_brief_exit_reason" => Ok(Value::String(brief_exit_reason(exit_code(case, 0)?))),
-            "_get_brief_stop_reason" => Ok(string(brief_stop_reason(optional_str(case, 0)?))),
+            "_get_brief_stop_reason" => Ok(string(brief_stop_reason(optional_str(case, 0)?, None))),
             "_get_brief_failure_reason" => Ok(string(brief_failure_reason(&task_arg(case, 0)?))),
             "create_task_info" => list_entry(case),
             "get_task_failure_analysis" => {

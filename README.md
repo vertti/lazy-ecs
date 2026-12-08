@@ -70,7 +70,7 @@ The text blocks below are the screen snapshots that the tests check, at 80 colum
 
 - Service events: the 20 most recent events, newest first, labelled as deployment, scaling, failure or other.
 - Metrics: CPU and memory utilization of a service over the last hour, with current, average, peak and low values.
-- Task history: running tasks and up to 50 stopped ones, all shown, newest first by stop time, with a summary. Open it from the service screen (also when the service has no tasks) or from a task. Enter on a row opens the failure details: the analysis, the ECS stop code and stop reason, and the failed containers. The analysis recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so).
+- Task history: running tasks and up to 50 stopped ones, all shown, newest first by stop time, with a summary. Open it from the service screen (also when the service has no tasks) or from a task. Enter on a row opens the failure details: the analysis, the ECS stop code and stop reason, and the failed containers. The analysis recognizes exit codes such as 137 (SIGKILL, shown as out of memory only when the container's reason says so). A stop by the scheduler, a user or a spot interruption is reported as such even when containers exited as a result, and failed health checks are named.
 - Task definition comparison: pick another revision of the task's family and see what changed: added and removed containers, images, CPU and memory, environment variables, secret references (names only), ports, commands, entry points and volume mounts.
 
 ```text
