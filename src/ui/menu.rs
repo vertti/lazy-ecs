@@ -100,7 +100,7 @@ impl<V: Clone + PartialEq> Menu<V> {
             .saturating_sub(1)
     }
 
-    fn selected_value(&self) -> Option<&V> {
+    pub(crate) fn selected_value(&self) -> Option<&V> {
         let items = self.visible_items();
         items.get(self.selected).map_or_else(
             || {

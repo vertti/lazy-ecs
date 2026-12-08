@@ -3,12 +3,13 @@ use lazy_ecs_core::task::{
     history_summary, recent_history,
 };
 use ratatui::Frame;
-use ratatui::crossterm::event::KeyEvent;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use super::task::TaskScreen;
 use super::text::TextScreen;
 use crate::app::{Context, Effect, Hint, Outcome, Request, Response, Screen, ScreenId};
 use crate::ui::chrome::hint;
@@ -77,6 +78,17 @@ impl HistoryScreen {
             summary: summary_line(&history_summary(&refs)),
         });
         self.page.ready(items);
+    }
+
+    fn open_task(&self) -> Outcome {
+        self.page.selected().map_or_else(Outcome::default, |arn| {
+            Outcome::push(Box::new(TaskScreen::new(
+                ScreenId::next(),
+                self.cluster.clone(),
+                self.service.clone(),
+                arn.clone(),
+            )))
+        })
     }
 
     fn open(&self, arn: &str, ctx: &Context) -> Outcome {
@@ -216,6 +228,7 @@ impl Screen for HistoryScreen {
         }
         vec![
             hint("enter", "failure details"),
+            hint("t", "task"),
             hint("/", "filter"),
             hint("r", "reload"),
         ]
@@ -234,6 +247,9 @@ impl Screen for HistoryScreen {
     }
 
     fn on_key(&mut self, key: KeyEvent, ctx: &Context) -> Outcome {
+        if key.code == KeyCode::Char('t') && !self.page.wants_text_input() {
+            return self.open_task();
+        }
         match self.page.on_key(key) {
             Some(PageEvent::Chosen(arn)) => self.open(&arn, ctx),
             Some(PageEvent::Reload) => Outcome::effects(self.request()),
@@ -504,6 +520,59 @@ mod tests {
             }
             assert!(!screen.wants_text_input());
         }
+    }
+
+    #[test]
+    fn t_opens_the_task_of_the_selected_row() {
+        let mut screen = loaded(sample());
+        let first = press(&mut screen, KeyCode::Char('t'));
+        assert_eq!(pushed_title(first), Some("running-".to_owned()));
+        press(&mut screen, KeyCode::Down);
+        let second = press(&mut screen, KeyCode::Char('t'));
+        assert_eq!(pushed_title(second), Some("failed-t".to_owned()));
+    }
+
+    #[test]
+    fn the_task_screen_opened_by_t_loads_that_task() {
+        let mut screen = loaded(sample());
+        let Nav::Push(mut task) = press(&mut screen, KeyCode::Char('t')).nav else {
+            panic!("expected a pushed screen");
+        };
+        let effects = task.on_enter(&test_context());
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Aws {
+                request: Request::TaskWithDefinition { cluster, task_arn },
+                ..
+            } if cluster == "test-cluster" && task_arn.ends_with("/running-task")
+        )));
+    }
+
+    #[test]
+    fn t_is_typed_into_a_focused_filter() {
+        let mut screen = loaded(sample());
+        press(&mut screen, KeyCode::Char('/'));
+        let outcome = press(&mut screen, KeyCode::Char('t'));
+        assert!(matches!(outcome.nav, Nav::Stay));
+        assert!(screen.wants_text_input());
+    }
+
+    #[test]
+    fn t_does_nothing_while_loading_failed_or_empty() {
+        for mut screen in [fresh(), errored(), loaded(Vec::new())] {
+            let outcome = press(&mut screen, KeyCode::Char('t'));
+            assert!(matches!(outcome.nav, Nav::Stay));
+            assert_eq!(outcome.effects, Vec::new());
+        }
+    }
+
+    #[test]
+    fn the_hints_list_t_while_browsing() {
+        let screen = loaded(sample());
+        assert!(screen.hints().contains(&hint("t", "task")));
+        let mut filtering = loaded(sample());
+        press(&mut filtering, KeyCode::Char('/'));
+        assert!(!filtering.hints().contains(&hint("t", "task")));
     }
 
     #[test]
