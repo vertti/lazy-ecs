@@ -104,6 +104,14 @@ pub enum TaskDefChange {
         old: Vec<MountPoint>,
         new: Vec<MountPoint>,
     },
+    ContainerRemoved {
+        container: String,
+        image: String,
+    },
+    ContainerAdded {
+        container: String,
+        image: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,8 +156,23 @@ pub fn compare_task_definitions(
             .find(|candidate| candidate.name == source_container.name)
         {
             changes.extend(compare_container(source_container, target_container));
+        } else {
+            changes.push(TaskDefChange::ContainerRemoved {
+                container: source_container.name.clone(),
+                image: source_container.image.clone(),
+            });
         }
     }
+    changes.extend(
+        target
+            .containers
+            .iter()
+            .filter(|added| !source.containers.iter().any(|c| c.name == added.name))
+            .map(|added| TaskDefChange::ContainerAdded {
+                container: added.name.clone(),
+                image: added.image.clone(),
+            }),
+    );
     changes
 }
 
@@ -322,10 +345,70 @@ mod tests {
         );
     }
 
+    fn removed(name: &str, image: &str) -> TaskDefChange {
+        TaskDefChange::ContainerRemoved {
+            container: name.to_owned(),
+            image: image.to_owned(),
+        }
+    }
+
+    fn added(name: &str, image: &str) -> TaskDefChange {
+        TaskDefChange::ContainerAdded {
+            container: name.to_owned(),
+            image: image.to_owned(),
+        }
+    }
+
     #[test]
-    fn test_compare_task_definitions_ignores_added_and_removed_containers() {
+    fn a_container_only_in_the_target_is_added() {
         let source = definition(vec![container("web", "a")]);
-        let target = definition(vec![container("worker", "a")]);
-        assert_eq!(compare_task_definitions(&source, &target), Vec::new());
+        let target = definition(vec![container("web", "a"), container("sidecar", "b")]);
+        assert_eq!(
+            compare_task_definitions(&source, &target),
+            vec![added("sidecar", "b")]
+        );
+    }
+
+    #[test]
+    fn a_container_only_in_the_source_is_removed() {
+        let source = definition(vec![container("web", "a"), container("sidecar", "b")]);
+        let target = definition(vec![container("web", "a")]);
+        assert_eq!(
+            compare_task_definitions(&source, &target),
+            vec![removed("sidecar", "b")]
+        );
+    }
+
+    #[test]
+    fn removed_containers_keep_source_order_and_added_ones_come_last() {
+        let source = definition(vec![
+            container("a", "a:1"),
+            container("gone", "g:1"),
+            container("c", "c:1"),
+        ]);
+        let target = definition(vec![
+            container("new2", "n:2"),
+            container("c", "c:2"),
+            container("a", "a:2"),
+            container("new1", "n:1"),
+        ]);
+        assert_eq!(
+            compare_task_definitions(&source, &target),
+            vec![
+                TaskDefChange::ImageChanged {
+                    container: "a".to_owned(),
+                    old: "a:1".to_owned(),
+                    new: "a:2".to_owned(),
+                },
+                removed("gone", "g:1"),
+                TaskDefChange::ImageChanged {
+                    container: "c".to_owned(),
+                    old: "c:1".to_owned(),
+                    new: "c:2".to_owned(),
+                },
+                added("new2", "n:2"),
+                added("new1", "n:1"),
+            ]
+        );
     }
 }
