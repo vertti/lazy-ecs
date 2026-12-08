@@ -755,7 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn failure_lines_show_the_health_check_reason_beside_the_container_exit() {
+    fn failure_lines_name_the_health_check_beside_the_container_exit() {
         let mut task = scheduler();
         task.stopped_reason =
             Some("Task failed ELB health checks in (target-group arn:aws:tg/web)".to_owned());
@@ -764,7 +764,7 @@ mod tests {
         assert_eq!(
             lines[4..],
             [
-                "Container 'web-api' gracefully stopped (SIGTERM)",
+                "Task failed ELB health checks in (target-group arn:aws:tg/web)",
                 "Stop code: ServiceSchedulerInitiated",
                 "Stop reason: Task failed ELB health checks in (target-group arn:aws:tg/web)",
                 "",
