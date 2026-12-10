@@ -11,7 +11,7 @@ typos = "1.53.0"
 sccache = "0.21.0"
 hk = "2.15.0"
 pkl = "0.33.1"
-actionlint = "1.7.12"
+jactionlint = "2.7.1"
 zizmor = "1.33.1"
 
 [env]

@@ -368,7 +368,7 @@ The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. The c
 
 ## Tooling and CI
 
-`mise.toml` pins Rust 1.100.1 with rustfmt and clippy, plus cargo-nextest, cargo-deny, cargo-shear, cargo-insta, typos, sccache, hk, dprint, actionlint and zizmor. `sccache` is the compiler wrapper so that parallel worktrees share compiled dependencies.
+`mise.toml` pins Rust 1.100.1 with rustfmt and clippy, plus cargo-nextest, cargo-deny, cargo-shear, cargo-insta, typos, sccache, hk, dprint, jactionlint and zizmor. `sccache` is the compiler wrapper so that parallel worktrees share compiled dependencies.
 
 | Task                   | Runs                                                                                                 |
 | ---------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -384,7 +384,7 @@ The conformance corpus is the same idea as `tests/golden` in umi-tools-rs. The c
 
 hk runs format and typos checks before commit. Nothing slow goes in a hook.
 
-CI runs `mise run ci` on Linux and macOS, `cargo check` on Windows, the moto integration tests and the duplicates check on Linux, actionlint and zizmor on the workflows, and coverage through cargo-llvm-cov to Codecov. Workflows use `permissions: contents: read`, a concurrency group and SHA-pinned actions.
+CI runs `mise run ci` on Linux and macOS, `cargo check` on Windows, the moto integration tests and the duplicates check on Linux, jactionlint and zizmor on the workflows, and coverage through cargo-llvm-cov to Codecov. Workflows use `permissions: contents: read`, a concurrency group and SHA-pinned actions.
 
 Release is tag-triggered, modelled on umi-tools-rs. A test job gates a build matrix, each target uploads an archive and a checksum, and a release job creates the GitHub release with provenance attestations. Four jobs follow it. They publish the three crates to crates.io, binary wheels built with maturin to PyPI, a Docker image that holds the static musl binary and CA certificates on a scratch base, and the Homebrew formula in `vertti/homebrew-lazy-ecs`, which installs the release tarballs. A pull request that touches a release file runs the same workflow as a dry run and publishes nothing.
 
